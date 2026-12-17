@@ -22,4 +22,8 @@
   give(L.main, [15, 16, 17, 19, 77, 78, 79, 80, 81]);
   give(L.cp3, [23, 24, 82, 83, 84, 85]);
   set(M[90], "Dans la capture des registres, r05 vaut 5a08. Quelle instruction du code de démarrage ci-dessous a produit cette valeur ?");
+  /* On ne garde que ce qui vient des documents fournis :
+     algorithmie = support du prof + QCM du DS ; Kubernetes = examen blanc corrigé ; assembleur = les deux sujets et leurs listings. */
+  D.k8s.qcm.forEach(function (q) { if (!q.ds) q.hors = true; });
+  M.forEach(function (q) { if (!q.ds && !q.code) q.hors = true; });
 })();

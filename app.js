@@ -5,7 +5,7 @@
   var NOM = { algo: "Algorithmie", k8s: "Kubernetes", asm: "Assembleur", mix: "Les trois matières" };
   var QMAP = {}, TOTAL = 0;
   SUBJ.forEach(function (s) {
-    D[s].qcm.forEach(function (q, i) { q.id = s + "-" + i; q.s = s; QMAP[q.id] = q; TOTAL++; });
+    D[s].qcm.forEach(function (q, i) { q.id = s + "-" + i; q.s = s; QMAP[q.id] = q; if (!q.hors) TOTAL++; });
   });
 
   /* ---------- petit outillage ---------- */
@@ -47,12 +47,12 @@
     name: LS.get("name", ""), dev: LS.get("dev", null),
     okq: LS.get("okq", {}), okw: LS.get("okw", {}), miss: LS.get("miss", {}), best: LS.get("best", {}),
     live: LS.get("live", { pts: 0, w: 0, g: 0 }), liveDone: LS.get("liveDone", {}),
-    room: LS.get("room", ""), mk: { subj: "mix", scope: "ess", n: 10 }
+    room: LS.get("room", ""), mk: { subj: "mix", scope: "ess", n: 10, fmt: "qcm" }
   };
   if (!S.dev) { S.dev = Math.random().toString(36).slice(2, 10); LS.set("dev", S.dev); }
   function save() { LS.set("okq", S.okq); LS.set("okw", S.okw); LS.set("miss", S.miss); LS.set("best", S.best); LS.set("live", S.live); LS.set("liveDone", S.liveDone); pubStats(); }
-  function masteryW() { return Object.keys(S.okw).filter(function (k) { return QMAP[k]; }).length; }
-  function mastery() { return Object.keys(S.okq).filter(function (k) { return QMAP[k]; }).length; }
+  function masteryW() { return Object.keys(S.okw).filter(function (k) { return QMAP[k] && !QMAP[k].hors; }).length; }
+  function mastery() { return Object.keys(S.okq).filter(function (k) { return QMAP[k] && !QMAP[k].hors; }).length; }
 
   /* ---------- contenu : chapitres et questions ---------- */
   function chapters(s) {
@@ -64,6 +64,7 @@
   }
   function pool(s, scope) {
     var qs = s === "mix" ? [].concat(D.algo.qcm, D.k8s.qcm, D.asm.qcm) : D[s].qcm.slice();
+    qs = qs.filter(function (q) { return !q.hors; });
     if (scope === "ess") qs = qs.filter(function (q) { return q.ds; });
     else if (scope === "err") qs = qs.filter(function (q) { return S.miss[q.id]; });
     else if (typeof scope === "number") qs = qs.filter(function (q) { return q.ch === scope; });
@@ -166,7 +167,7 @@
         var q = QMAP[m.ids[i]], o = m.ord[i];
         if (!q || !Array.isArray(o) || o.slice().sort().join() !== q.c.map(function (_, k) { return k; }).join()) return null;
       }
-      return { v: 1, host: String(m.host), hn: clean(m.hn), opt: { subj: NOM[m.opt.subj] ? m.opt.subj : "mix", scope: m.opt.scope === "ess" ? "ess" : "tout", n: m.opt.n | 0 }, ids: m.ids, ord: m.ord, qi: m.qi | 0, phase: m.phase, pl: pl, t: Number(m.t) || 0, seq: m.seq | 0 };
+      return { v: 1, host: String(m.host), hn: clean(m.hn), opt: { subj: NOM[m.opt.subj] ? m.opt.subj : "mix", scope: m.opt.scope === "ess" ? "ess" : "tout", n: m.opt.n | 0, fmt: m.opt.fmt === "ecrit" ? "ecrit" : "qcm" }, ids: m.ids, ord: m.ord, qi: m.qi | 0, phase: m.phase, pl: pl, t: Number(m.t) || 0, seq: m.seq | 0 };
     } catch (e) { return null; }
   }
   function isHost() { return !!(NET.rs && NET.rs.host === S.dev); }
@@ -182,7 +183,7 @@
     for (var i = 0; i < 4; i++) code += abc[Math.floor(Math.random() * abc.length)];
     S.room = code; LS.set("room", code);
     var pl = {}; pl[S.dev] = { n: S.name, s: 0, a: null };
-    NET.rs = { v: 1, host: S.dev, hn: S.name, opt: { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n }, ids: [], ord: [], qi: -1, phase: "lobby", pl: pl, t: Date.now(), seq: 0 };
+    NET.rs = { v: 1, host: S.dev, hn: S.name, opt: { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt }, ids: [], ord: [], qi: -1, phase: "lobby", pl: pl, t: Date.now(), seq: 0 };
     sub([topic("etat"), topic("in")]);
     pubRoom();
   }
@@ -205,6 +206,11 @@
       p.a = m.k | 0;
       if (Object.keys(r.pl).every(function (k) { return r.pl[k].a != null; })) return hostReveal();
       pubRoom();
+    } else if (m.t === "note") {
+      var pn = r.pl[m.dev];
+      if (r.opt.fmt !== "ecrit" || r.phase !== "reveal" || m.qi !== r.qi || !pn || pn.a !== 9) return;
+      pn.a = m.ok ? 0 : 1; if (m.ok) pn.s++;
+      pubRoom();
     } else if (m.t === "leave" && r.pl[m.dev] && m.dev !== S.dev) {
       delete r.pl[m.dev];
       if (r.phase === "q" && Object.keys(r.pl).every(function (k) { return r.pl[k].a != null; })) return hostReveal();
@@ -226,15 +232,23 @@
     r.qi++; Object.keys(r.pl).forEach(function (k) { r.pl[k].a = null; });
     r.phase = r.qi >= r.ids.length ? "fin" : "q"; pubRoom();
   }
-  function hostLobby() { var r = NET.rs; r.phase = "lobby"; r.qi = -1; r.opt = { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n }; Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; }); pubRoom(); }
+  function hostLobby() { var r = NET.rs; r.phase = "lobby"; r.qi = -1; r.opt = { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt }; Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; }); pubRoom(); }
   function hostClose() { send(topic("etat"), null, true); leaveRoom(); render(); }
   function sendAns(k) {
     var r = NET.rs; if (!r || r.phase !== "q") return;
     NET.mine = { t: r.t, qi: r.qi, k: k };
     var q = QMAP[r.ids[r.qi]];
-    if (k === 0) { S.okq[q.id] = 1; delete S.miss[q.id]; } else S.miss[q.id] = 1;
-    save();
+    if (r.opt.fmt !== "ecrit") { if (k === 0) { S.okq[q.id] = 1; delete S.miss[q.id]; } else S.miss[q.id] = 1; save(); }
     if (isHost()) hostIn({ t: "ans", dev: S.dev, qi: r.qi, k: k }); else { send(topic("in"), { t: "ans", dev: S.dev, qi: r.qi, k: k }); render(); }
+  }
+  /* format écrit : après la révélation, chacun dit s'il savait */
+  function sendNote(ok) {
+    var r = NET.rs; if (!r || r.phase !== "reveal") return;
+    NET.note = { t: r.t, qi: r.qi, ok: ok };
+    var q = QMAP[r.ids[r.qi]];
+    if (ok) { S.okw[q.id] = 1; delete S.miss[q.id]; } else { S.miss[q.id] = 1; delete S.okw[q.id]; }
+    save();
+    if (isHost()) hostIn({ t: "note", dev: S.dev, qi: r.qi, ok: ok }); else { send(topic("in"), { t: "note", dev: S.dev, qi: r.qi, ok: ok }); render(); }
   }
   function liveEnd() {
     var r = NET.rs; if (!r || r.phase !== "fin" || !r.pl[S.dev]) return;
@@ -301,7 +315,7 @@
   function softRender() {
     if (S.view === "jeu") return;
     var a = document.activeElement;
-    if (a && a.tagName === "INPUT") { clearTimeout(softT); softT = setTimeout(softRender, 1500); return; }
+    if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) { clearTimeout(softT); softT = setTimeout(softRender, 1500); return; }
     render();
   }
   function nameField() {
@@ -316,7 +330,7 @@
       h("div", null, h("h1", null, "Trois partiels, une soirée."), h("p", { class: "lead" }, "Une matière à la fois : l'essentiel d'abord, puis le cours chapitre par chapitre, avec un QCM pour chaque chapitre et un QCM complet. Ensuite, une partie en direct avec tes amis.")),
       S.name ? null : h("div", { class: "card gate" }, h("h2", null, "Rejoindre la plateforme"), h("p", { class: "muted" }, "Ton pseudo t'inscrit au classement et te permet de jouer en direct."), nameField(), h("div", { class: "row" }, btn("Valider", function () { render(); }, "primary"))),
       h("div", { class: "grid3" }, SUBJ.map(function (s) {
-        var qs = D[s].qcm, ok = okCount(qs);
+        var qs = pool(s, "tout"), ok = okCount(qs);
         return h("div", { class: "card subject", style: "--c:" + COLOR[s] },
           h("h2", null, NOM[s]), h("p", { class: "muted small" }, D[s].cours.length + " chapitres · " + qs.length + " questions"),
           h("div", null, h("p", { class: "small" }, "Questions maîtrisées : " + ok + " / " + qs.length), h("div", { class: "meter" }, h("span", { style: "width:" + Math.round(100 * ok / qs.length) + "%" }))),
@@ -401,10 +415,25 @@
   function playersEl(r, mode) {
     var keys = Object.keys(r.pl).sort(function (a, b) { return r.pl[b].s - r.pl[a].s || (r.pl[a].n < r.pl[b].n ? -1 : 1); });
     return h("ol", { class: "players" }, keys.map(function (k, i) {
-      var p = r.pl[k], st = mode === "q" ? (p.a != null ? "a répondu" : "réfléchit…") : mode === "reveal" ? (p.a === 0 ? "juste" : p.a == null ? "pas de réponse" : "faux") : "";
+      var p = r.pl[k], st = mode === "q" ? (p.a != null ? "a répondu" : "réfléchit…") : mode === "reveal" ? (p.a === 0 ? (r.opt.fmt === "ecrit" ? "savait" : "juste") : p.a == null ? "pas de réponse" : p.a === 9 ? "se note…" : (r.opt.fmt === "ecrit" ? "ne savait pas" : "faux")) : "";
       return h("li", { class: (k === S.dev ? "me " : "") + (mode === "reveal" ? (p.a === 0 ? "ok" : "ko") : mode === "q" && p.a != null ? "ok" : "") },
         h("span", { class: "r" }, mode === "lobby" ? "•" : i + 1), h("span", { class: "n" }, p.n + (k === r.host ? " (hôte)" : "")), st ? h("span", { class: "small st" }, st) : null, mode === "lobby" ? null : h("b", null, p.s));
     }));
+  }
+  function liveEcrit(r, q, rev, mine) {
+    var txt = NET.txt && NET.txt.t === r.t && NET.txt.qi === r.qi ? NET.txt.v : "";
+    var note = NET.note && NET.note.t === r.t && NET.note.qi === r.qi ? NET.note.ok : (mine === 0 ? true : mine === 1 ? false : null);
+    var ta = h("textarea", { id: "lrep", rows: "3", placeholder: "Écris ta réponse ici", autocomplete: "off", spellcheck: "false", readonly: rev || mine != null,
+      oninput: function (ev) { NET.txt = { t: r.t, qi: r.qi, v: ev.target.value }; } }, txt);
+    return [
+      h("label", { for: "lrep" }, "Ta réponse", ta),
+      rev ? [h("div", { class: "fb good" }, h("p", null, h("b", null, "Bonne réponse : "), fmt(q.c[0])), h("p", { class: "muted" }, fmt(q.e)), xpl(q)),
+        mine == null ? h("p", { class: "muted" }, "Tu n'avais pas validé de réponse.")
+          : note == null ? h("div", { class: "row" }, btn("Je savais", function () { sendNote(true); }, "primary"), btn("Je ne savais pas", function () { sendNote(false); }), h("span", { class: "muted small" }, "Compare avec ce que tu as écrit, honnêtement."))
+            : h("p", null, h("b", null, note ? "Tu as noté : je savais." : "Tu as noté : je ne savais pas."))]
+        : mine != null ? h("p", { class: "muted" }, "Réponse validée. On attend les autres.")
+          : h("div", { class: "row" }, btn("Valider ma réponse", function () { sendAns(9); }, "primary"), h("span", { class: "muted small" }, "Écris, puis valide. La bonne réponse s'affiche quand tout le monde a validé."))
+    ];
   }
   function vDirect() {
     var head = h("div", null, h("p", { class: "tag" }, "À plusieurs"), h("h1", null, "Partie en direct"));
@@ -417,6 +446,7 @@
         h("div", { class: "grid2" },
           h("div", { class: "card" }, h("h2", null, "Créer une partie"),
             pick("Matière", S.mk.subj, [["mix", "Les trois"], ["algo", "Algorithmie"], ["k8s", "Kubernetes"], ["asm", "Assembleur"]], function (v) { S.mk.subj = v; }),
+            pick("Format des réponses", S.mk.fmt, [["qcm", "QCM (4 choix)"], ["ecrit", "Réponse écrite (sans choix)"]], function (v) { S.mk.fmt = v; }),
             pick("Questions", S.mk.scope, [["ess", "L'essentiel (annales)"], ["tout", "Tout le cours"]], function (v) { S.mk.scope = v; }),
             pick("Nombre de questions", S.mk.n, [[10, "10"], [20, "20"], [30, "30"], [50, "50"], [0, "Toutes (" + pool(S.mk.subj, S.mk.scope).length + ")"]], function (v) { S.mk.n = v; }),
             h("p", { class: "muted small" }, "Les questions arrivent thème par thème : matière après matière, chapitre après chapitre."),
@@ -432,7 +462,7 @@
     if (r.phase === "lobby") {
       return [head, h("div", { class: "card" },
         h("p", { class: "tag" }, "Code de la partie"), h("p", { class: "code" }, S.room),
-        h("p", { class: "muted" }, NOM[r.opt.subj] + " · " + (r.opt.scope === "ess" ? "l'essentiel" : "tout le cours") + " · " + (r.opt.n > 0 ? Math.min(r.opt.n, pool(r.opt.subj, r.opt.scope).length) : "toutes les " + pool(r.opt.subj, r.opt.scope).length) + " questions, thème par thème"),
+        h("p", { class: "muted" }, NOM[r.opt.subj] + " · " + (r.opt.scope === "ess" ? "l'essentiel" : "tout le cours") + " · " + (r.opt.n > 0 ? Math.min(r.opt.n, pool(r.opt.subj, r.opt.scope).length) : "toutes les " + pool(r.opt.subj, r.opt.scope).length) + " questions, thème par thème · " + (r.opt.fmt === "ecrit" ? "réponses écrites" : "QCM")),
         h("p", null, host ? "Donne ce code à tes amis. Lance quand tout le monde est là." : "En attente : " + r.hn + " va lancer la partie."),
         h("h3", null, n + " joueur(s) dans la partie"), playersEl(r, "lobby"),
         h("div", { class: "row" }, host ? btn("Lancer la partie", hostStart, "primary") : null, quit))];
@@ -447,15 +477,16 @@
     return [
       h("div", { class: "hud" }, h("span", { class: "tag" }, "En direct · " + S.room), h("span", null, "Question ", h("b", null, r.qi + 1), " / " + r.ids.length), h("span", { class: "grow" }, rev ? "" : answered + " / " + n + " ont répondu"), quit),
       h("div", { class: "card" },
-        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, NOM[q.s] + " · " + chapName(q) + (q.ds ? " · tombé dans les sujets" : " · en plus, pour approfondir")),
+        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, NOM[q.s] + " · " + chapName(q) + (q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets")),
         h("p", { class: "q" }, fmt(q.q)), q.code ? h("pre", null, q.code) : null,
+        r.opt.fmt === "ecrit" ? liveEcrit(r, q, rev, mine) : [
         h("div", { class: "choices" }, ord.map(function (ci, k) {
           var cls = "choice" + (rev ? (ci === 0 ? " good" : mine === ci ? " bad" : "") : mine === ci || sel === ci ? " picked" : "");
           return h("button", { class: cls, type: "button", disabled: rev || mine != null, "aria-pressed": String(sel === ci), onclick: function () { NET.sel = { t: r.t, qi: r.qi, k: ci }; render(); } }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
         })),
         rev ? h("div", { class: "fb " + (mine === 0 ? "good" : "bad") }, h("p", null, h("b", null, mine === 0 ? "Juste. " : mine == null ? "Pas de réponse. " : "Raté. "), fmt(q.e)), xpl(q))
           : mine != null ? h("p", { class: "muted" }, "Réponse validée. On attend les autres.")
-            : h("div", { class: "row" }, btn("Valider ma réponse", function () { if (sel != null) sendAns(sel); }, "primary", sel == null), h("span", { class: "muted small" }, sel == null ? "Choisis une réponse, puis valide." : "Tu peux encore changer avant de valider.")),
+            : h("div", { class: "row" }, btn("Valider ma réponse", function () { if (sel != null) sendAns(sel); }, "primary", sel == null), h("span", { class: "muted small" }, sel == null ? "Choisis une réponse, puis valide." : "Tu peux encore changer avant de valider."))],
         host ? h("div", { class: "row" }, rev ? btn(r.qi + 1 >= r.ids.length ? "Voir le classement final" : "Question suivante", hostNext, "primary") : btn("Révéler la réponse maintenant", hostReveal)) : rev ? h("p", { class: "muted small" }, "L'hôte passe à la question suivante.") : null),
       h("div", { class: "card" }, h("h3", null, "Joueurs"), playersEl(r, r.phase))
     ];
@@ -519,7 +550,7 @@
     if (g.qTime) g.qEnd = Date.now() + g.qTime * 1000;
     mountMain(hud(),
       h("div", { class: "card" },
-        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, (g.subj === "mix" ? NOM[q.s] + " · " : "") + "Chapitre " + (q.ch + 1) + " · " + chapName(q) + (q.ds ? " · tombé dans les sujets" : " · en plus, pour approfondir")),
+        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, (g.subj === "mix" ? NOM[q.s] + " · " : "") + "Chapitre " + (q.ch + 1) + " · " + chapName(q) + (q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets")),
         h("p", { class: "q" }, fmt(q.q)),
         q.code ? h("pre", null, q.code) : null,
         g.ecrit ? [h("label", { for: "rep" }, "Ta réponse", h("textarea", { id: "rep", rows: "3", placeholder: "Écris ta réponse ici, puis Entrée", autocomplete: "off", spellcheck: "false" })),
