@@ -163,7 +163,7 @@
   function checkRoom(m) {
     try {
       if (m.v !== 1 || ["lobby", "q", "reveal", "fin"].indexOf(m.phase) < 0 || !Array.isArray(m.ids) || m.ids.length > 400) return null;
-      var pl = {}; Object.keys(m.pl || {}).slice(0, 40).forEach(function (k) { var x = m.pl[k]; pl[k] = { n: clean(x.n) || "?", s: x.s | 0, a: x.a == null ? null : x.a | 0 }; });
+      var pl = {}; Object.keys(m.pl || {}).slice(0, 40).forEach(function (k) { var x = m.pl[k]; pl[k] = { n: clean(x.n) || "?", s: x.s | 0, a: x.a == null ? null : x.a | 0, x: String(x.x == null ? "" : x.x).slice(0, 300) }; });
       for (var i = 0; i < m.ids.length; i++) {
         var q = QMAP[m.ids[i]], o = m.ord[i];
         if (!q || !Array.isArray(o) || o.slice().sort().join() !== q.c.map(function (_, k) { return k; }).join()) return null;
@@ -204,7 +204,7 @@
     } else if (m.t === "ans") {
       var p = r.pl[m.dev];
       if (r.phase !== "q" || m.qi !== r.qi || !p || p.a != null) return;
-      p.a = m.k | 0;
+      p.a = m.k | 0; p.x = String(m.x == null ? "" : m.x).slice(0, 300);
       if (Object.keys(r.pl).every(function (k) { return r.pl[k].a != null; })) return hostReveal();
       pubRoom();
     } else if (m.t === "note") {
@@ -224,23 +224,25 @@
     qs.sort(function (a, b) { return SUBJ.indexOf(a.s) - SUBJ.indexOf(b.s) || a.ch - b.ch; }); // un thème après l'autre, jamais mélangés
     r.ids = qs.map(function (q) { return q.id; });
     r.ord = qs.map(function (q) { return shuffle(q.c.map(function (_, k) { return k; })); });
-    Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; });
+    Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; r.pl[k].x = ""; });
     r.qi = 0; r.phase = "q"; r.t = Date.now(); NET.mine = null; pubRoom();
   }
   function hostReveal() { var r = NET.rs; if (r.phase !== "q") return; Object.keys(r.pl).forEach(function (k) { if (r.pl[k].a === 0) r.pl[k].s++; }); r.phase = "reveal"; pubRoom(); }
   function hostNext() {
     var r = NET.rs; if (r.phase !== "reveal") return;
-    r.qi++; Object.keys(r.pl).forEach(function (k) { r.pl[k].a = null; });
+    r.qi++; Object.keys(r.pl).forEach(function (k) { r.pl[k].a = null; r.pl[k].x = ""; });
     r.phase = r.qi >= r.ids.length ? "fin" : "q"; pubRoom();
   }
-  function hostLobby() { var r = NET.rs; r.phase = "lobby"; r.qi = -1; r.opt = { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt }; Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; }); pubRoom(); }
+  function hostLobby() { var r = NET.rs; r.phase = "lobby"; r.qi = -1; r.opt = { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt }; Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; r.pl[k].x = ""; }); pubRoom(); }
   function hostClose() { send(topic("etat"), null, true); leaveRoom(); render(); }
   function sendAns(k) {
     var r = NET.rs; if (!r || r.phase !== "q") return;
     NET.mine = { t: r.t, qi: r.qi, k: k };
     var q = QMAP[r.ids[r.qi]];
     if (r.opt.fmt !== "ecrit") { if (k === 0) { S.okq[q.id] = 1; delete S.miss[q.id]; } else S.miss[q.id] = 1; save(); }
-    if (isHost()) hostIn({ t: "ans", dev: S.dev, qi: r.qi, k: k }); else { send(topic("in"), { t: "ans", dev: S.dev, qi: r.qi, k: k }); render(); }
+    var msg = { t: "ans", dev: S.dev, qi: r.qi, k: k };
+    if (r.opt.fmt === "ecrit") msg.x = (NET.txt && NET.txt.t === r.t && NET.txt.qi === r.qi ? NET.txt.v : "").slice(0, 300);
+    if (isHost()) hostIn(msg); else { send(topic("in"), msg); render(); }
   }
   /* format écrit : après la révélation, chacun dit s'il savait */
   function sendNote(ok) {
@@ -416,14 +418,19 @@
   }
   function playersEl(r, mode) {
     var keys = Object.keys(r.pl).sort(function (a, b) { return r.pl[b].s - r.pl[a].s || (r.pl[a].n < r.pl[b].n ? -1 : 1); });
+    var ec = r.opt.fmt === "ecrit", q = mode === "reveal" ? QMAP[r.ids[r.qi]] : null;
     return h("ol", { class: "players" }, keys.map(function (k, i) {
-      var p = r.pl[k], st = mode === "q" ? (p.a != null ? "a répondu" : "réfléchit…") : mode === "reveal" ? (p.a === 0 ? (r.opt.fmt === "ecrit" ? "savait" : "juste") : p.a == null ? "pas de réponse" : p.a === 9 ? "se note…" : (r.opt.fmt === "ecrit" ? "ne savait pas" : "faux")) : "";
-      return h("li", { class: (k === S.dev ? "me " : "") + (mode === "reveal" ? (p.a === 0 ? "ok" : "ko") : mode === "q" && p.a != null ? "ok" : "") },
-        h("span", { class: "r" }, mode === "lobby" ? "•" : i + 1), h("span", { class: "n" }, p.n + (k === r.host ? " (hôte)" : "")), st ? h("span", { class: "small st" }, st) : null, mode === "lobby" ? null : h("b", null, p.s));
+      var p = r.pl[k], st = mode === "q" ? (p.a != null ? "a répondu" : "réfléchit…") : mode === "reveal" ? (p.a === 0 ? (ec ? "savait" : "juste") : p.a == null ? "pas de réponse" : p.a === 9 ? "se note…" : (ec ? "ne savait pas" : "faux")) : "";
+      var rep = !q || p.a == null ? null : ec ? (p.x || "(réponse vide)") : (q.c[p.a] != null ? q.c[p.a] : null);
+      return h("li", { class: (k === S.dev ? "me " : "") + (mode === "reveal" ? (p.a === 0 ? "ok" : p.a === 9 ? "" : "ko") : mode === "q" && p.a != null ? "ok" : "") },
+        h("span", { class: "r" }, mode === "lobby" ? "•" : i + 1),
+        h("span", { class: "n" }, p.n + (k === r.host ? " (hôte)" : ""), rep ? h("span", { class: "rep" }, ec ? rep : fmt(rep)) : null),
+        st ? h("span", { class: "small st" }, st) : null, mode === "lobby" ? null : h("b", null, p.s));
     }));
   }
   function liveEcrit(r, q, rev, mine) {
     var txt = NET.txt && NET.txt.t === r.t && NET.txt.qi === r.qi ? NET.txt.v : "";
+    var nsel = NET.nsel && NET.nsel.t === r.t && NET.nsel.qi === r.qi ? NET.nsel.ok : null;
     var note = NET.note && NET.note.t === r.t && NET.note.qi === r.qi ? NET.note.ok : (mine === 0 ? true : mine === 1 ? false : null);
     var ta = h("textarea", { id: "lrep", rows: "3", placeholder: "Écris ta réponse ici", autocomplete: "off", spellcheck: "false", readonly: rev || mine != null,
       oninput: function (ev) { NET.txt = { t: r.t, qi: r.qi, v: ev.target.value }; } }, txt);
@@ -431,7 +438,11 @@
       h("label", { for: "lrep" }, "Ta réponse", ta),
       rev ? [h("div", { class: "fb good" }, h("p", null, h("b", null, "Bonne réponse : "), fmt(q.c[0])), h("p", { class: "muted" }, fmt(q.e)), xpl(q)),
         mine == null ? h("p", { class: "muted" }, "Tu n'avais pas validé de réponse.")
-          : note == null ? h("div", { class: "row" }, btn("Je savais", function () { sendNote(true); }, "primary"), btn("Je ne savais pas", function () { sendNote(false); }), h("span", { class: "muted small" }, "Compare avec ce que tu as écrit, honnêtement."))
+          : note == null ? h("div", { class: "row" },
+              h("button", { class: "chip", type: "button", "aria-pressed": String(nsel === true), onclick: function () { NET.nsel = { t: r.t, qi: r.qi, ok: true }; render(); } }, "Je savais"),
+              h("button", { class: "chip", type: "button", "aria-pressed": String(nsel === false), onclick: function () { NET.nsel = { t: r.t, qi: r.qi, ok: false }; render(); } }, "Je ne savais pas"),
+              btn("Valider", function () { if (nsel != null) sendNote(nsel); }, "primary", nsel == null),
+              h("span", { class: "muted small" }, "Compare avec la bonne réponse et avec celles des autres, puis valide."))
             : h("p", null, h("b", null, note ? "Tu as noté : je savais." : "Tu as noté : je ne savais pas."))]
         : mine != null ? h("p", { class: "muted" }, "Réponse validée. On attend les autres.")
           : h("div", { class: "row" }, btn("Valider ma réponse", function () { sendAns(9); }, "primary"), h("span", { class: "muted small" }, "Écris, puis valide. La bonne réponse s'affiche quand tout le monde a validé."))
@@ -490,7 +501,7 @@
           : mine != null ? h("p", { class: "muted" }, "Réponse validée. On attend les autres.")
             : h("div", { class: "row" }, btn("Valider ma réponse", function () { if (sel != null) sendAns(sel); }, "primary", sel == null), h("span", { class: "muted small" }, sel == null ? "Choisis une réponse, puis valide." : "Tu peux encore changer avant de valider."))],
         host ? h("div", { class: "row" }, rev ? btn(r.qi + 1 >= r.ids.length ? "Voir le classement final" : "Question suivante", hostNext, "primary") : btn("Révéler la réponse maintenant", hostReveal)) : rev ? h("p", { class: "muted small" }, "L'hôte passe à la question suivante.") : null),
-      h("div", { class: "card" }, h("h3", null, "Joueurs"), playersEl(r, r.phase))
+      h("div", { class: "card" }, h("h3", null, rev ? "Les réponses de chacun" : "Joueurs"), playersEl(r, r.phase))
     ];
   }
 
