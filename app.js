@@ -47,7 +47,7 @@
     name: LS.get("name", ""), dev: LS.get("dev", null),
     okq: LS.get("okq", {}), okw: LS.get("okw", {}), miss: LS.get("miss", {}), best: LS.get("best", {}),
     live: LS.get("live", { pts: 0, w: 0, g: 0 }), liveDone: LS.get("liveDone", {}),
-    room: LS.get("room", ""), mk: { subj: "mix", scope: "ess", n: 10, fmt: "qcm" }
+    room: LS.get("room", ""), mk: { subj: "mix", scope: "ess", n: 10, fmt: "qcm", ch: -1 }
   };
   if (!S.dev) { S.dev = Math.random().toString(36).slice(2, 10); LS.set("dev", S.dev); }
   function save() { LS.set("okq", S.okq); LS.set("okw", S.okw); LS.set("miss", S.miss); LS.set("best", S.best); LS.set("live", S.live); LS.set("liveDone", S.liveDone); pubStats(); }
@@ -74,6 +74,9 @@
   function okCount(qs) { return qs.filter(function (q) { return S.okq[q.id]; }).length; }
   function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
   function origine(q) { return q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
+  /* questions d'une partie en direct : un thème précis, ou la matière selon le choix essentiel / tout */
+  function livePool(o) { return o.ch >= 0 && o.subj !== "mix" ? pool(o.subj, o.ch) : pool(o.subj, o.scope === "ess" ? "ess" : "tout"); }
+  function liveLabel(o) { var c = o.ch >= 0 && D[o.subj] ? D[o.subj].cours[o.ch] : null; return NOM[o.subj] + " · " + (c ? "thème : " + c.h : o.scope === "ess" ? "l'essentiel" : "tout le cours"); }
   function chapName(q) { var c = D[q.s].cours[q.ch]; return c ? c.h : ""; }
 
   /* ---------- réseau : parties en direct et classement (courtier MQTT public) ---------- */
@@ -168,7 +171,7 @@
         var q = QMAP[m.ids[i]], o = m.ord[i];
         if (!q || !Array.isArray(o) || o.slice().sort().join() !== q.c.map(function (_, k) { return k; }).join()) return null;
       }
-      return { v: 1, host: String(m.host), hn: clean(m.hn), opt: { subj: NOM[m.opt.subj] ? m.opt.subj : "mix", scope: m.opt.scope === "ess" ? "ess" : "tout", n: m.opt.n | 0, fmt: m.opt.fmt === "ecrit" ? "ecrit" : "qcm" }, ids: m.ids, ord: m.ord, qi: m.qi | 0, phase: m.phase, pl: pl, t: Number(m.t) || 0, seq: m.seq | 0 };
+      return { v: 1, host: String(m.host), hn: clean(m.hn), opt: { subj: NOM[m.opt.subj] ? m.opt.subj : "mix", scope: m.opt.scope === "ess" ? "ess" : "tout", n: m.opt.n | 0, fmt: m.opt.fmt === "ecrit" ? "ecrit" : "qcm", ch: m.opt.ch >= 0 && m.opt.ch < 30 ? m.opt.ch | 0 : -1 }, ids: m.ids, ord: m.ord, qi: m.qi | 0, phase: m.phase, pl: pl, t: Number(m.t) || 0, seq: m.seq | 0 };
     } catch (e) { return null; }
   }
   function isHost() { return !!(NET.rs && NET.rs.host === S.dev); }
@@ -184,7 +187,7 @@
     for (var i = 0; i < 4; i++) code += abc[Math.floor(Math.random() * abc.length)];
     S.room = code; LS.set("room", code);
     var pl = {}; pl[S.dev] = { n: S.name, s: 0, a: null };
-    NET.rs = { v: 1, host: S.dev, hn: S.name, opt: { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt }, ids: [], ord: [], qi: -1, phase: "lobby", pl: pl, t: Date.now(), seq: 0 };
+    NET.rs = { v: 1, host: S.dev, hn: S.name, opt: { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt, ch: S.mk.subj === "mix" ? -1 : S.mk.ch }, ids: [], ord: [], qi: -1, phase: "lobby", pl: pl, t: Date.now(), seq: 0 };
     sub([topic("etat"), topic("in")]);
     pubRoom();
   }
@@ -219,7 +222,7 @@
     }
   }
   function hostStart() {
-    var r = NET.rs, qs = shuffle(pool(r.opt.subj, r.opt.scope === "ess" ? "ess" : "tout"));
+    var r = NET.rs, qs = shuffle(livePool(r.opt));
     if (r.opt.n > 0) qs = qs.slice(0, r.opt.n);
     qs.sort(function (a, b) { return SUBJ.indexOf(a.s) - SUBJ.indexOf(b.s) || a.ch - b.ch; }); // un thème après l'autre, jamais mélangés
     r.ids = qs.map(function (q) { return q.id; });
@@ -233,7 +236,7 @@
     r.qi++; Object.keys(r.pl).forEach(function (k) { r.pl[k].a = null; r.pl[k].x = ""; });
     r.phase = r.qi >= r.ids.length ? "fin" : "q"; pubRoom();
   }
-  function hostLobby() { var r = NET.rs; r.phase = "lobby"; r.qi = -1; r.opt = { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt }; Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; r.pl[k].x = ""; }); pubRoom(); }
+  function hostLobby() { var r = NET.rs; r.phase = "lobby"; r.qi = -1; r.opt = { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n, fmt: S.mk.fmt, ch: S.mk.subj === "mix" ? -1 : S.mk.ch }; Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; r.pl[k].x = ""; }); pubRoom(); }
   function hostClose() { send(topic("etat"), null, true); leaveRoom(); render(); }
   function sendAns(k) {
     var r = NET.rs; if (!r || r.phase !== "q") return;
@@ -458,10 +461,11 @@
         NET.closed ? h("p", { class: "muted" }, "La partie précédente a été fermée par l'hôte.") : null,
         h("div", { class: "grid2" },
           h("div", { class: "card" }, h("h2", null, "Créer une partie"),
-            pick("Matière", S.mk.subj, [["mix", "Les trois"], ["algo", "Algorithmie"], ["k8s", "Kubernetes"], ["asm", "Assembleur"]], function (v) { S.mk.subj = v; }),
+            pick("Matière", S.mk.subj, [["mix", "Les trois"], ["algo", "Algorithmie"], ["k8s", "Kubernetes"], ["asm", "Assembleur"]], function (v) { S.mk.subj = v; S.mk.ch = -1; }),
+            S.mk.subj === "mix" ? null : pick("Thème", S.mk.ch, [[-1, "Tous les thèmes"]].concat(D[S.mk.subj].cours.map(function (c, i) { return [i, (i + 1) + ". " + c.h + " (" + pool(S.mk.subj, i).length + ")"]; }).filter(function (o) { return pool(S.mk.subj, o[0]).length > 0; })), function (v) { S.mk.ch = v; if (v >= 0) S.mk.n = 0; }),
             pick("Format des réponses", S.mk.fmt, [["qcm", "QCM (4 choix)"], ["ecrit", "Réponse écrite (sans choix)"]], function (v) { S.mk.fmt = v; }),
-            pick("Questions", S.mk.scope, [["ess", "L'essentiel (annales)"], ["tout", "Tout le cours"]], function (v) { S.mk.scope = v; }),
-            pick("Nombre de questions", S.mk.n, [[10, "10"], [20, "20"], [30, "30"], [50, "50"], [0, "Toutes (" + pool(S.mk.subj, S.mk.scope).length + ")"]], function (v) { S.mk.n = v; }),
+            S.mk.ch >= 0 && S.mk.subj !== "mix" ? null : pick("Questions", S.mk.scope, [["ess", "L'essentiel (annales)"], ["tout", "Tout le cours"]], function (v) { S.mk.scope = v; }),
+            pick("Nombre de questions", S.mk.n, [[10, "10"], [20, "20"], [30, "30"], [50, "50"], [0, "Toutes (" + livePool(S.mk).length + ")"]], function (v) { S.mk.n = v; }),
             h("p", { class: "muted small" }, "Les questions arrivent thème par thème : matière après matière, chapitre après chapitre."),
             h("div", { class: "row" }, btn("Créer la partie", function () { createRoom(); }, "primary"))),
           h("div", { class: "card" }, h("h2", null, "Rejoindre une partie"),
@@ -475,7 +479,7 @@
     if (r.phase === "lobby") {
       return [head, h("div", { class: "card" },
         h("p", { class: "tag" }, "Code de la partie"), h("p", { class: "code" }, S.room),
-        h("p", { class: "muted" }, NOM[r.opt.subj] + " · " + (r.opt.scope === "ess" ? "l'essentiel" : "tout le cours") + " · " + (r.opt.n > 0 ? Math.min(r.opt.n, pool(r.opt.subj, r.opt.scope).length) : "toutes les " + pool(r.opt.subj, r.opt.scope).length) + " questions, thème par thème · " + (r.opt.fmt === "ecrit" ? "réponses écrites" : "QCM")),
+        h("p", { class: "muted" }, liveLabel(r.opt) + " · " + (r.opt.n > 0 ? Math.min(r.opt.n, livePool(r.opt).length) : "toutes les " + livePool(r.opt).length) + " questions, thème par thème · " + (r.opt.fmt === "ecrit" ? "réponses écrites" : "QCM")),
         h("p", null, host ? "Donne ce code à tes amis. Lance quand tout le monde est là." : "En attente : " + r.hn + " va lancer la partie."),
         h("h3", null, n + " joueur(s) dans la partie"), playersEl(r, "lobby"),
         h("div", { class: "row" }, host ? btn("Lancer la partie", hostStart, "primary") : null, quit))];
