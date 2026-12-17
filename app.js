@@ -69,6 +69,7 @@
     return qs;
   }
   function okCount(qs) { return qs.filter(function (q) { return S.okq[q.id]; }).length; }
+  function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
   function chapName(q) { var c = D[q.s].cours[q.ch]; return c ? c.h : ""; }
 
   /* ---------- réseau : parties en direct et classement (courtier MQTT public) ---------- */
@@ -423,6 +424,7 @@
         h("div", { class: "row" }, host ? btn("Rejouer avec les mêmes joueurs", hostLobby, "primary") : h("p", { class: "muted" }, "L'hôte peut relancer une partie."), quit))];
     }
     var q = QMAP[r.ids[r.qi]], ord = r.ord[r.qi], mine = NET.mine && NET.mine.t === r.t && NET.mine.qi === r.qi ? NET.mine.k : (r.pl[S.dev] && r.pl[S.dev].a != null ? r.pl[S.dev].a : null);
+    var sel = mine == null && NET.sel && NET.sel.t === r.t && NET.sel.qi === r.qi ? NET.sel.k : null;
     var rev = r.phase === "reveal", answered = Object.keys(r.pl).filter(function (k) { return r.pl[k].a != null; }).length;
     return [
       h("div", { class: "hud" }, h("span", { class: "tag" }, "En direct · " + S.room), h("span", null, "Question ", h("b", null, r.qi + 1), " / " + r.ids.length), h("span", { class: "grow" }, rev ? "" : answered + " / " + n + " ont répondu"), quit),
@@ -430,11 +432,12 @@
         h("p", { class: "tag", style: "color:" + COLOR[q.s] }, NOM[q.s] + " · " + chapName(q)),
         h("p", { class: "q" }, fmt(q.q)), q.code ? h("pre", null, q.code) : null,
         h("div", { class: "choices" }, ord.map(function (ci, k) {
-          var cls = "choice" + (rev ? (ci === 0 ? " good" : mine === ci ? " bad" : "") : mine === ci ? " picked" : "");
-          return h("button", { class: cls, type: "button", disabled: rev || mine != null, onclick: function () { sendAns(ci); } }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
+          var cls = "choice" + (rev ? (ci === 0 ? " good" : mine === ci ? " bad" : "") : mine === ci || sel === ci ? " picked" : "");
+          return h("button", { class: cls, type: "button", disabled: rev || mine != null, "aria-pressed": String(sel === ci), onclick: function () { NET.sel = { t: r.t, qi: r.qi, k: ci }; render(); } }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
         })),
-        rev ? h("div", { class: "fb " + (mine === 0 ? "good" : "bad") }, h("p", null, h("b", null, mine === 0 ? "Juste. " : mine == null ? "Pas de réponse. " : "Raté. "), fmt(q.e)))
-          : mine != null ? h("p", { class: "muted" }, "Réponse enregistrée. On attend les autres.") : null,
+        rev ? h("div", { class: "fb " + (mine === 0 ? "good" : "bad") }, h("p", null, h("b", null, mine === 0 ? "Juste. " : mine == null ? "Pas de réponse. " : "Raté. "), fmt(q.e)), xpl(q))
+          : mine != null ? h("p", { class: "muted" }, "Réponse validée. On attend les autres.")
+            : h("div", { class: "row" }, btn("Valider ma réponse", function () { if (sel != null) sendAns(sel); }, "primary", sel == null), h("span", { class: "muted small" }, sel == null ? "Choisis une réponse, puis valide." : "Tu peux encore changer avant de valider.")),
         host ? h("div", { class: "row" }, rev ? btn(r.qi + 1 >= r.ids.length ? "Voir le classement final" : "Question suivante", hostNext, "primary") : btn("Révéler la réponse maintenant", hostReveal)) : rev ? h("p", { class: "muted small" }, "L'hôte passe à la question suivante.") : null),
       h("div", { class: "card" }, h("h3", null, "Joueurs"), playersEl(r, r.phase))
     ];
@@ -533,7 +536,7 @@
     }
     var last = g.i + 1 >= g.qs.length || (g.mode === "survie" && g.lives <= 0);
     var b = btn(last ? "Voir le résultat" : "Question suivante", next, "primary");
-    fb.replaceChildren(h("div", { class: "fb " + (right ? "good" : "bad") }, h("p", null, h("b", null, head + " "), fmt(q.e))), h("div", { class: "row", style: "margin-top:12px" }, b));
+    fb.replaceChildren(h("div", { class: "fb " + (right ? "good" : "bad") }, h("p", null, h("b", null, head + " "), fmt(q.e)), xpl(q)), h("div", { class: "row", style: "margin-top:12px" }, b));
     b.focus();
   }
   function next() {
@@ -567,7 +570,7 @@
           p.ok < p.n ? btn("Relire", function () { go("chapitre", p.s, idx); }) : null);
       }))) : null,
       missed.length ? h("div", { class: "card" }, h("h2", null, "À revoir (" + missed.length + ")"), missed.map(function (q) {
-        return h("div", { class: "miss" }, h("p", null, fmt(q.q)), q.code ? h("pre", null, q.code) : null, h("p", { style: "color:var(--good)" }, fmt(q.c[0])), h("p", { class: "muted small" }, fmt(q.e)));
+        return h("div", { class: "miss" }, h("p", null, fmt(q.q)), q.code ? h("pre", null, q.code) : null, h("p", { style: "color:var(--good)" }, fmt(q.c[0])), h("p", { class: "muted small" }, fmt(q.e)), xpl(q));
       })) : null
     );
     window.scrollTo(0, 0);

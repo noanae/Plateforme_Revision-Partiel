@@ -1,0 +1,1 @@
+window.XPL = window.XPL || {};
