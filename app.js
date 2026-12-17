@@ -447,7 +447,7 @@
     return [
       h("div", { class: "hud" }, h("span", { class: "tag" }, "En direct · " + S.room), h("span", null, "Question ", h("b", null, r.qi + 1), " / " + r.ids.length), h("span", { class: "grow" }, rev ? "" : answered + " / " + n + " ont répondu"), quit),
       h("div", { class: "card" },
-        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, NOM[q.s] + " · " + chapName(q)),
+        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, NOM[q.s] + " · " + chapName(q) + (q.ds ? " · tombé dans les sujets" : " · en plus, pour approfondir")),
         h("p", { class: "q" }, fmt(q.q)), q.code ? h("pre", null, q.code) : null,
         h("div", { class: "choices" }, ord.map(function (ci, k) {
           var cls = "choice" + (rev ? (ci === 0 ? " good" : mine === ci ? " bad" : "") : mine === ci || sel === ci ? " picked" : "");
@@ -518,7 +518,7 @@
     if (g.qTime) g.qEnd = Date.now() + g.qTime * 1000;
     mountMain(hud(),
       h("div", { class: "card" },
-        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, (g.subj === "mix" ? NOM[q.s] + " · " : "") + "Chapitre " + (q.ch + 1) + " · " + chapName(q) + (q.ds ? " · annales" : "")),
+        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, (g.subj === "mix" ? NOM[q.s] + " · " : "") + "Chapitre " + (q.ch + 1) + " · " + chapName(q) + (q.ds ? " · tombé dans les sujets" : " · en plus, pour approfondir")),
         h("p", { class: "q" }, fmt(q.q)),
         q.code ? h("pre", null, q.code) : null,
         g.ecrit ? [h("label", { for: "rep" }, "Ta réponse", h("textarea", { id: "rep", rows: "3", placeholder: "Écris ta réponse ici, puis Entrée", autocomplete: "off", spellcheck: "false" })),
