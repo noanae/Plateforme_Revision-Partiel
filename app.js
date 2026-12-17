@@ -73,7 +73,7 @@
   function okwCount(qs) { return qs.filter(function (q) { return S.okw[q.id]; }).length; }
   function okCount(qs) { return qs.filter(function (q) { return S.okq[q.id]; }).length; }
   function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
-  function origine(q) { return q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
+  function origine(q) { return q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
   function chapName(q) { var c = D[q.s].cours[q.ch]; return c ? c.h : ""; }
 
   /* ---------- réseau : parties en direct et classement (courtier MQTT public) ---------- */
