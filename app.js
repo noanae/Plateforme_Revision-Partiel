@@ -45,12 +45,13 @@
   var S = {
     view: "accueil", subj: "algo", chap: 0,
     name: LS.get("name", ""), dev: LS.get("dev", null),
-    okq: LS.get("okq", {}), miss: LS.get("miss", {}), best: LS.get("best", {}),
+    okq: LS.get("okq", {}), okw: LS.get("okw", {}), miss: LS.get("miss", {}), best: LS.get("best", {}),
     live: LS.get("live", { pts: 0, w: 0, g: 0 }), liveDone: LS.get("liveDone", {}),
     room: LS.get("room", ""), mk: { subj: "mix", scope: "ess", n: 10 }
   };
   if (!S.dev) { S.dev = Math.random().toString(36).slice(2, 10); LS.set("dev", S.dev); }
-  function save() { LS.set("okq", S.okq); LS.set("miss", S.miss); LS.set("best", S.best); LS.set("live", S.live); LS.set("liveDone", S.liveDone); pubStats(); }
+  function save() { LS.set("okq", S.okq); LS.set("okw", S.okw); LS.set("miss", S.miss); LS.set("best", S.best); LS.set("live", S.live); LS.set("liveDone", S.liveDone); pubStats(); }
+  function masteryW() { return Object.keys(S.okw).filter(function (k) { return QMAP[k]; }).length; }
   function mastery() { return Object.keys(S.okq).filter(function (k) { return QMAP[k]; }).length; }
 
   /* ---------- contenu : chapitres et questions ---------- */
@@ -68,6 +69,7 @@
     else if (typeof scope === "number") qs = qs.filter(function (q) { return q.ch === scope; });
     return qs;
   }
+  function okwCount(qs) { return qs.filter(function (q) { return S.okw[q.id]; }).length; }
   function okCount(qs) { return qs.filter(function (q) { return S.okq[q.id]; }).length; }
   function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
   function chapName(q) { var c = D[q.s].cours[q.ch]; return c ? c.h : ""; }
@@ -134,14 +136,14 @@
   var statT = null;
   function pubStats() {
     clearTimeout(statT);
-    statT = setTimeout(function () { if (NET.c && S.name) send(ROOT + "/joueurs/" + S.dev, { n: S.name, m: mastery(), pts: S.live.pts, w: S.live.w, g: S.live.g, t: Date.now() }, true); refreshLb(); }, 1200);
+    statT = setTimeout(function () { if (NET.c && S.name) send(ROOT + "/joueurs/" + S.dev, { n: S.name, m: mastery(), mw: masteryW(), pts: S.live.pts, w: S.live.w, g: S.live.g, t: Date.now() }, true); refreshLb(); }, 1200);
   }
   function onMsg(t, payload) {
     var txt = "", m = null;
     try { txt = dec.decode(payload); m = txt ? JSON.parse(txt) : null; } catch (e) { return; }
     var p = t.split("/");
     if (p[1] === "joueurs" && p[2]) {
-      if (m && typeof m === "object" && clean(m.n)) NET.players[p[2]] = { n: clean(m.n), m: Math.max(0, Math.min(TOTAL, m.m | 0)), pts: Math.max(0, m.pts | 0), w: Math.max(0, m.w | 0) };
+      if (m && typeof m === "object" && clean(m.n)) NET.players[p[2]] = { n: clean(m.n), m: Math.max(0, Math.min(TOTAL, m.m | 0)), mw: Math.max(0, Math.min(TOTAL, m.mw | 0)), pts: Math.max(0, m.pts | 0), w: Math.max(0, m.w | 0) };
       return refreshLb();
     }
     if (p[1] !== "salon" || p[2] !== S.room) return;
@@ -246,17 +248,21 @@
   function lbEl(limit) { var e = h("div", { class: "board", "data-lb": limit || 0 }); fillLb(e); return e; }
   function fillLb(e) {
     var limit = Number(e.getAttribute("data-lb")) || 0, rows = [];
-    Object.keys(NET.players).forEach(function (k) { if (k !== S.dev) { var p = NET.players[k]; rows.push({ n: p.n, m: p.m, pts: p.pts, w: p.w }); } });
-    if (S.name) rows.push({ n: S.name, m: mastery(), pts: S.live.pts, w: S.live.w, me: true });
-    rows.sort(function (a, b) { return b.m - a.m || b.pts - a.pts || b.w - a.w; });
-    var shown = limit ? rows.slice(0, limit) : rows;
-    e.replaceChildren(
-      rows.length ? h("div", { class: "tw" }, h("table", { class: "lb" },
-        h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Pseudo"), h("th", null, "Questions maîtrisées"), h("th", null, "Points en direct"), h("th", null, "Parties gagnées"))),
-        h("tbody", null, shown.map(function (r, i) { return h("tr", { class: r.me ? "me" : null }, h("td", null, i + 1), h("td", null, r.n), h("td", null, r.m + " / " + TOTAL), h("td", null, nf(r.pts)), h("td", null, r.w)); }))))
+    Object.keys(NET.players).forEach(function (k) { if (k !== S.dev) { var p = NET.players[k]; rows.push({ n: p.n, m: p.m, mw: p.mw || 0, pts: p.pts, w: p.w }); } });
+    if (S.name) rows.push({ n: S.name, m: mastery(), mw: masteryW(), pts: S.live.pts, w: S.live.w, me: true });
+    function table(title, key, live) {
+      var r2 = rows.slice().sort(function (x, y) { return y[key] - x[key] || y.pts - x.pts || y.w - x.w; });
+      if (limit) r2 = r2.slice(0, limit);
+      return [h("h3", null, title), h("div", { class: "tw" }, h("table", { class: "lb" },
+        h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Pseudo"), h("th", null, "Questions maîtrisées"), live ? h("th", null, "Points en direct") : null, live ? h("th", null, "Parties gagnées") : null)),
+        h("tbody", null, r2.map(function (r, i) { return h("tr", { class: r.me ? "me" : null }, h("td", null, i + 1), h("td", null, r.n), h("td", null, r[key] + " / " + TOTAL), live ? h("td", null, nf(r.pts)) : null, live ? h("td", null, r.w) : null); }))))];
+    }
+    e.replaceChildren();
+    add(e, [
+      rows.length ? [table("Classement QCM", "m", true), table("Classement réponses écrites", "mw", false)]
         : h("p", { class: "muted" }, "Choisis un pseudo pour apparaître dans le classement."),
       NET.state === "off" ? h("div", { class: "fb bad" }, h("p", null, "Classement en ligne non connecté : seul ton score s'affiche."), offMsg())
-        : h("p", { class: "muted small" }, NET.state === "on" ? rows.length + " joueur(s) inscrit(s). Mis à jour en direct (" + NET.cs.length + " serveur(s) sur " + BROKERS.length + ")." : "Connexion au classement en ligne…"));
+        : h("p", { class: "muted small" }, NET.state === "on" ? rows.length + " joueur(s) inscrit(s). Mis à jour en direct (" + NET.cs.length + " serveur(s) sur " + BROKERS.length + ")." : "Connexion au classement en ligne…")]);
   }
   function refreshLb() { document.querySelectorAll("[data-lb]").forEach(fillLb); }
 
@@ -324,15 +330,23 @@
   function vMatiere() {
     var s = S.subj, all = pool(s, "tout"), ess = pool(s, "ess"), err = pool(s, "err"), chs = chapters(s);
     function launch(list, label, ordered) { return function () { startGame("train", s, list, label, ordered); }; }
+    function ecrit(list, label, ordered) { return function () { startGame("train", s, list, label, ordered, true); }; }
+    var errW = all.filter(function (q) { return S.miss[q.id] && !S.okw[q.id]; });
     return [
       h("div", null, h("p", { class: "tag" }, D[s].sous), h("h1", null, NOM[s]),
-        h("p", { class: "small muted" }, "Questions maîtrisées : " + okCount(all) + " / " + all.length), h("div", { class: "meter" }, h("span", { style: "width:" + Math.round(100 * okCount(all) / all.length) + "%" }))),
+        h("p", { class: "small muted" }, "Maîtrisées en QCM : " + okCount(all) + " / " + all.length + " · en réponse écrite : " + okwCount(all) + " / " + all.length), h("div", { class: "meter" }, h("span", { style: "width:" + Math.round(100 * okCount(all) / all.length) + "%" }))),
       h("div", { class: "card" }, h("h2", null, "QCM"), h("p", { class: "muted" }, "Sans chrono, avec la correction expliquée après chaque réponse."),
         h("div", { class: "opts" },
           h("button", { class: "opt", type: "button", onclick: launch(ess, "L'essentiel") }, h("b", null, "L'essentiel"), h("span", null, ess.length + " questions tirées des annales : à réussir en premier")),
           h("button", { class: "opt", type: "button", onclick: launch(all, "QCM complet", true) }, h("b", null, "QCM complet"), h("span", null, all.length + " questions, tout le cours, dans l'ordre des chapitres")),
           h("button", { class: "opt", type: "button", onclick: launch(shuffle(all).slice(0, 20), "20 questions au hasard") }, h("b", null, "20 au hasard"), h("span", null, "Pour se tester vite sur toute la matière")),
           h("button", { class: "opt", type: "button", disabled: !err.length, onclick: launch(err, "Mes erreurs") }, h("b", null, "Mes erreurs"), h("span", null, err.length ? err.length + " questions ratées à retravailler" : "Aucune erreur enregistrée")))),
+      h("div", { class: "card" }, h("h2", null, "Réponses écrites"), h("p", { class: "muted" }, "Les mêmes questions, sans choix proposés : tu écris ta réponse, puis tu la compares à la bonne. Soit tu savais, soit tu ne savais pas."),
+        h("div", { class: "opts" },
+          h("button", { class: "opt", type: "button", onclick: ecrit(ess, "L'essentiel, à l'écrit") }, h("b", null, "L'essentiel"), h("span", null, ess.length + " questions d'annales · " + okwCount(ess) + " maîtrisées")),
+          h("button", { class: "opt", type: "button", onclick: ecrit(all, "Questionnaire complet, à l'écrit", true) }, h("b", null, "Questionnaire complet"), h("span", null, all.length + " questions dans l'ordre des chapitres · " + okwCount(all) + " maîtrisées")),
+          h("button", { class: "opt", type: "button", onclick: ecrit(shuffle(all).slice(0, 20), "20 questions au hasard, à l'écrit") }, h("b", null, "20 au hasard"), h("span", null, "Pour se tester vite")),
+          h("button", { class: "opt", type: "button", disabled: !errW.length, onclick: ecrit(errW, "Mes erreurs, à l'écrit") }, h("b", null, "Mes erreurs"), h("span", null, errW.length ? errW.length + " questions à retravailler" : "Aucune erreur enregistrée")))),
       h("div", { class: "card" }, h("h2", null, "Le cours, chapitre par chapitre"),
         h("div", { class: "chaps" }, chs.map(function (c, i) {
           var qs = c.ch >= 0 ? pool(s, c.ch) : [];
@@ -341,7 +355,8 @@
             h("button", { class: "chap-t", type: "button", onclick: function () { go("chapitre", s, i); } }, c.h),
             qs.length ? h("span", { class: "muted small" }, okCount(qs) + " / " + qs.length) : null,
             btn("Lire", function () { go("chapitre", s, i); }),
-            qs.length ? btn("QCM", launch(qs, c.h)) : c.ch === -1 ? btn("QCM", launch(ess, "L'essentiel")) : null);
+            qs.length ? btn("QCM", launch(qs, c.h)) : c.ch === -1 ? btn("QCM", launch(ess, "L'essentiel")) : null,
+            qs.length ? btn("Écrit", ecrit(qs, c.h + ", à l'écrit")) : c.ch === -1 ? btn("Écrit", ecrit(ess, "L'essentiel, à l'écrit")) : null);
         }))),
       h("div", { class: "card" }, h("h2", null, "S'entraîner seul en jouant"),
         h("div", { class: "row" },
@@ -373,7 +388,7 @@
   }
   function vClassement() {
     return [
-      h("div", null, h("p", { class: "tag" }, "Tous les joueurs"), h("h1", null, "Classement"), h("p", { class: "lead" }, "Chaque joueur qui a choisi un pseudo apparaît ici. Le rang suit le nombre de questions maîtrisées (réussies au moins une fois), puis les points gagnés en partie en direct.")),
+      h("div", null, h("p", { class: "tag" }, "Tous les joueurs"), h("h1", null, "Classement"), h("p", { class: "lead" }, "Chaque joueur qui a choisi un pseudo apparaît ici. Deux classements : les questions maîtrisées en QCM, et les questions maîtrisées en réponse écrite, sans choix proposés.")),
       h("div", { class: "card" }, nameField()),
       h("div", { class: "card" }, lbEl(0))
     ];
@@ -450,17 +465,18 @@
   var G = null, tick = null;
   var MODE = { train: "QCM", sprint: "Sprint", survie: "Survie" };
   function stopGame() { if (tick) { clearInterval(tick); tick = null; } G = null; document.onkeydown = null; }
-  function startGame(mode, subj, list, label, ordered) {
+  function startGame(mode, subj, list, label, ordered, ecrit) {
     stopGame();
     var qs = shuffle(list);
     if (ordered) qs.sort(function (a, b) { return a.ch - b.ch; });
     if (!qs.length) return;
-    G = { mode: mode, subj: subj, qs: qs, i: 0, score: 0, ok: 0, done: 0, lives: 3, combo: 0, missed: [], label: label, list: list, ordered: ordered, per: {},
+    G = { mode: mode, subj: subj, qs: qs, i: 0, score: 0, ok: 0, done: 0, lives: 3, combo: 0, missed: [], label: label, list: list, ordered: ordered, ecrit: !!ecrit, per: {},
       qTime: mode === "survie" ? 30 : 0, total: mode === "sprint" ? 90 : 0 };
     if (G.total) G.end = Date.now() + G.total * 1000;
     S.view = "jeu"; chrome(subj);
     document.onkeydown = function (ev) {
       if (!G || G.mode === "paires") return;
+      if (G.ecrit) { if (ev.key === "Enter" && !ev.shiftKey && !G.answered && !G.shown) { ev.preventDefault(); reveal(); } return; }
       if (ev.key >= "1" && ev.key <= "4") answer(Number(ev.key) - 1);
       else if (ev.key === "Enter" && G.answered && G.mode !== "sprint") { ev.preventDefault(); next(); }
     };
@@ -497,7 +513,7 @@
     var g = G; if (!g) return;
     if (g.i >= g.qs.length) { if (g.mode === "sprint") { g.qs = shuffle(g.qs); g.i = 0; } else return endGame(); }
     var q = g.qs[g.i];
-    g.answered = false;
+    g.answered = false; g.shown = false;
     g.order = shuffle(q.c.map(function (_, k) { return k; }));
     if (g.qTime) g.qEnd = Date.now() + g.qTime * 1000;
     mountMain(hud(),
@@ -505,13 +521,41 @@
         h("p", { class: "tag", style: "color:" + COLOR[q.s] }, (g.subj === "mix" ? NOM[q.s] + " · " : "") + "Chapitre " + (q.ch + 1) + " · " + chapName(q) + (q.ds ? " · annales" : "")),
         h("p", { class: "q" }, fmt(q.q)),
         q.code ? h("pre", null, q.code) : null,
-        h("div", { class: "choices" }, g.order.map(function (ci, k) {
-          return h("button", { class: "choice", type: "button", onclick: function () { answer(k); } }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
-        })),
+        g.ecrit ? [h("label", { for: "rep" }, "Ta réponse", h("textarea", { id: "rep", rows: "3", placeholder: "Écris ta réponse ici, puis Entrée", autocomplete: "off", spellcheck: "false" })),
+          h("div", { class: "row", id: "rv" }, btn("Voir la bonne réponse", reveal, "primary"))]
+          : h("div", { class: "choices" }, g.order.map(function (ci, k) {
+            return h("button", { class: "choice", type: "button", onclick: function () { answer(k); } }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
+          })),
         h("div", { id: "fb" })));
+    if (g.ecrit) { var ta = $("#rep"); if (ta) ta.focus(); }
     onTick();
   }
+  function norm(t) { return String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[`«»"'.,;:!?()]/g, "").replace(/\s+/g, " ").trim(); }
+  function reveal() {
+    var g = G; if (!g || !g.ecrit || g.shown || g.answered) return;
+    g.shown = true;
+    var q = g.qs[g.i], ta = $("#rep"), same = ta && norm(ta.value) && norm(ta.value) === norm(q.c[0]);
+    if (ta) ta.readOnly = true;
+    var rv = $("#rv"); if (rv) rv.remove();
+    var oui = btn("Je savais", function () { judge(true); }, "primary"), non = btn("Je ne savais pas", function () { judge(false); });
+    $("#fb").replaceChildren(
+      h("div", { class: "fb good" }, h("p", null, h("b", null, "Bonne réponse : "), fmt(q.c[0])), h("p", { class: "muted" }, fmt(q.e)), xpl(q)),
+      h("p", { class: "small muted", style: "margin-top:12px" }, same ? "Ta réponse est identique à la bonne." : "Compare avec ce que tu as écrit, et sois honnête : l'idée et les mots clés doivent y être."),
+      h("div", { class: "row", id: "jg" }, oui, non));
+    (same ? oui : non).focus();
+  }
+  function judge(right) {
+    var g = G; if (!g || !g.shown || g.answered) return;
+    g.answered = true; g.done++;
+    var q = g.qs[g.i], per = g.per[q.s + ":" + q.ch] || (g.per[q.s + ":" + q.ch] = { s: q.s, ch: q.ch, ok: 0, n: 0 });
+    per.n++;
+    if (right) { g.ok++; per.ok++; S.okw[q.id] = 1; delete S.miss[q.id]; } else { S.miss[q.id] = 1; delete S.okw[q.id]; g.missed.push(q); }
+    save();
+    if (g.i + 1 >= g.qs.length) return endGame();
+    g.i++; showQ(); window.scrollTo(0, 0);
+  }
   function answer(k) {
+    if (G && G.ecrit) return;
     var g = G; if (!g || g.answered || !g.order || k >= g.order.length) return;
     g.answered = true;
     var q = g.qs[g.i], right = k >= 0 && g.order[k] === 0;
@@ -554,9 +598,9 @@
     if (g.mode !== "train") { if (!(S.best[key] >= g.score)) { S.best[key] = g.score; save(); } rec = S.best[key]; }
     showResult({
       title: NOM[g.subj] + " · " + g.label, score: g.mode === "train" ? g.ok + " / " + g.done : nf(g.score),
-      unit: g.mode === "train" ? "bonnes réponses" : "points · " + g.ok + " / " + g.done + " justes · ton record : " + nf(rec),
+      unit: g.mode === "train" ? (g.ecrit ? "réponses sues, à l'écrit" : "bonnes réponses") : "points · " + g.ok + " / " + g.done + " justes · ton record : " + nf(rec),
       missed: g.missed, per: g.mode === "train" ? g.per : null, subj: g.subj,
-      again: function () { startGame(g.mode, g.subj, g.list, g.label, g.ordered); }
+      ecrit: g.ecrit, again: function () { startGame(g.mode, g.subj, g.list, g.label, g.ordered, g.ecrit); }
     });
   }
   function showResult(o) {
@@ -566,7 +610,7 @@
     mountMain(
       h("div", null, h("p", { class: "tag" }, o.title), h("p", { class: "big" }, o.score), h("p", { class: "muted" }, o.unit)),
       h("div", { class: "row" }, btn("Rejouer", o.again, "primary"), btn("Retour à " + NOM[o.subj], function () { go("matiere", o.subj === "mix" ? S.subj : o.subj); }),
-        missed.length ? btn("Refaire seulement mes erreurs", function () { startGame("train", o.subj, missed, "Mes erreurs"); }) : null),
+        missed.length ? btn("Refaire seulement mes erreurs", function () { startGame("train", o.subj, missed, "Mes erreurs", false, o.ecrit); }) : null),
       per.length > 1 ? h("div", { class: "card" }, h("h2", null, "Résultat par chapitre"), h("div", { class: "chaps" }, per.map(function (p) {
         var c = D[p.s].cours[p.ch], idx = p.ch + 1;
         return h("div", { class: "chap" }, h("span", { class: "num" }, p.ch + 1), h("span", { class: "chap-t" }, c ? c.h : ""), h("b", { style: "color:" + (p.ok === p.n ? "var(--good)" : p.ok / p.n < 0.6 ? "var(--bad)" : "var(--text)") }, p.ok + " / " + p.n),
