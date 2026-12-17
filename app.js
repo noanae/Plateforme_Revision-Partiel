@@ -72,34 +72,64 @@
   function chapName(q) { var c = D[q.s].cours[q.ch]; return c ? c.h : ""; }
 
   /* ---------- réseau : parties en direct et classement (courtier MQTT public) ---------- */
-  var BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
+  var BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+  var LIB2 = "https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js";
+  var SITE = "https://noanae.github.io/Plateforme_Revision-Partiel/";
   var ROOT = "sdr-esgi-7f3k";
-  var NET = { c: null, state: "wait", players: {}, rs: null, mine: null, joinAt: 0, lastJoin: 0, closed: false };
+  var NET = { c: null, cs: [], state: "wait", why: "", players: {}, rs: null, mine: null, joinAt: 0, lastJoin: 0, closed: false, t0: 0 };
   var dec = new TextDecoder();
-  function netStart(i) {
-    if (!window.mqtt || !window.mqtt.connect) { NET.state = "off"; return softRender(); }
-    if (i >= BROKERS.length) { NET.state = "off"; softRender(); return setTimeout(function () { NET.state = "wait"; netStart(0); }, 20000); }
-    var c, settled = false, dead = false;
-    try { c = window.mqtt.connect(BROKERS[i], { clientId: "sdr_" + S.dev + "_" + Math.random().toString(36).slice(2, 7), clean: true, connectTimeout: 7000, reconnectPeriod: 0, keepalive: 30 }); }
-    catch (e) { return netStart(i + 1); }
+  /* On se connecte à tous les serveurs à la fois : deux joueurs se voient dès qu'ils en ont un en commun. */
+  function netStart() {
+    NET.t0 = Date.now(); NET.state = "wait"; NET.why = "";
+    if (window.mqtt && window.mqtt.connect) return BROKERS.forEach(function (u) { conn(u); });
+    var sc = document.createElement("script"); sc.src = LIB2;
+    sc.onload = function () { if (window.mqtt && window.mqtt.connect) BROKERS.forEach(function (u) { conn(u); }); else netOff("lib"); };
+    sc.onerror = function () { netOff("lib"); };
+    document.head.appendChild(sc);
+  }
+  function netOff(why) { NET.state = "off"; NET.why = why; softRender(); refreshLb(); }
+  function netSync() {
+    NET.c = NET.cs[0] || null;
+    if (NET.c) { NET.state = "on"; NET.why = ""; }
+    else if (Date.now() - NET.t0 > 9000) { NET.state = "off"; NET.why = "net"; }
+    else NET.state = "wait";
+    var sig = NET.state + NET.cs.length; if (sig === NET.sig) return; NET.sig = sig;
+    softRender(); refreshLb();
+  }
+  function conn(url) {
+    var c, dead = false, was = false;
     function fail() {
       if (dead) return; dead = true;
       try { c.end(true); } catch (e) { /* déjà fermé */ }
-      if (!settled) return netStart(i + 1);
-      NET.c = null; NET.state = "wait"; softRender();
-      setTimeout(function () { netStart(0); }, 2500);
+      var k = NET.cs.indexOf(c); if (k >= 0) NET.cs.splice(k, 1);
+      netSync();
+      setTimeout(function () { conn(url); }, was ? 2500 : 8000);
     }
+    try { c = window.mqtt.connect(url, { clientId: "sdr_" + S.dev + "_" + Math.random().toString(36).slice(2, 7), clean: true, connectTimeout: 8000, reconnectPeriod: 0, keepalive: 30 }); }
+    catch (e) { setTimeout(netSync, 9500); return; }
     c.on("connect", function () {
-      settled = true; NET.c = c; NET.state = "on";
+      if (dead) return;
+      was = true; NET.cs.push(c); netSync();
       c.subscribe(ROOT + "/joueurs/+");
-      if (S.room) { c.subscribe(topic("etat")); if (isHost()) { c.subscribe(topic("in")); pubRoom(); } else sendJoin(); }
-      pubStats(); softRender();
+      if (S.room) { c.subscribe(topic("etat")); if (isHost()) { c.subscribe(topic("in")); pubRoom(); } else { NET.lastJoin = 0; sendJoin(); } }
+      pubStats();
     });
     c.on("message", onMsg);
     c.on("error", fail); c.on("close", fail); c.on("offline", fail);
+    setTimeout(netSync, 9500);
+  }
+  function sub(t) { NET.cs.forEach(function (c) { try { c.subscribe(t); } catch (e) { /* rien */ } }); }
+  function offMsg() {
+    var onClaude = /claude/i.test(location.hostname);
+    return [
+      h("p", null, h("b", null, onClaude ? "Cette page (claude.ai) bloque le jeu en direct." : "Ton navigateur n'arrive pas à joindre le serveur de jeu.")),
+      onClaude ? h("p", null, "Ouvre plutôt le site public : ", h("a", { href: SITE, target: "_blank", rel: "noopener" }, SITE))
+        : h("p", { class: "muted" }, NET.why === "lib" ? "Le module de connexion n'a pas pu se charger. " : "", "À essayer, dans l'ordre : recharger la page (Ctrl + F5) ; couper le bloqueur de pub ou le VPN pour ce site ; ouvrir le site dans un autre navigateur (Chrome ou Edge) ; passer par le partage de connexion du téléphone."),
+      h("div", { class: "row" }, btn("Réessayer", function () { location.reload(); }, "primary"))
+    ];
   }
   function topic(x) { return ROOT + "/salon/" + S.room + "/" + x; }
-  function send(t, obj, retain) { if (NET.c) try { NET.c.publish(t, obj == null ? "" : JSON.stringify(obj), { qos: 1, retain: !!retain }); } catch (e) { /* hors ligne */ } }
+  function send(t, obj, retain) { var msg = obj == null ? "" : JSON.stringify(obj); NET.cs.forEach(function (c) { try { c.publish(t, msg, { qos: 1, retain: !!retain }); } catch (e) { /* hors ligne */ } }); }
   var statT = null;
   function pubStats() {
     clearTimeout(statT);
@@ -117,10 +147,10 @@
     if (p[3] === "etat") {
       if (!m) { if (NET.rs && !isHost()) { NET.rs = null; NET.closed = true; softRender(); } return; }
       var rs = checkRoom(m); if (!rs) return;
-      if (NET.rs && NET.rs.host === S.dev && rs.host === S.dev && rs.seq <= NET.rs.seq) return; // écho de ma propre publication
+      if (NET.rs && rs.host === NET.rs.host && rs.seq <= NET.rs.seq) return; // écho, ou même état reçu par un second serveur
       var wasHost = isHost();
       NET.rs = rs; NET.closed = false;
-      if (isHost() && !wasHost && NET.c) NET.c.subscribe(topic("in"));
+      if (isHost() && !wasHost) sub(topic("in"));
       if (!isHost() && !rs.pl[S.dev]) sendJoin();
       liveEnd(); softRender();
     } else if (p[3] === "in" && isHost() && m) hostIn(m);
@@ -140,7 +170,7 @@
   function pubRoom() { var r = NET.rs; if (!r) return; r.seq++; send(topic("etat"), r, true); liveEnd(); softRender(); }
   function sendJoin() { if (Date.now() - NET.lastJoin < 1500) return; NET.lastJoin = Date.now(); send(topic("in"), { t: "join", dev: S.dev, n: S.name }); }
   function leaveRoom() {
-    if (NET.c && S.room) { try { NET.c.unsubscribe([topic("etat"), topic("in")]); } catch (e) { /* rien */ } }
+    if (S.room) { var ts = [topic("etat"), topic("in")]; NET.cs.forEach(function (c) { try { c.unsubscribe(ts); } catch (e) { /* rien */ } }); }
     S.room = ""; LS.set("room", ""); NET.rs = null; NET.mine = null; NET.closed = false;
   }
   function createRoom() {
@@ -150,13 +180,13 @@
     S.room = code; LS.set("room", code);
     var pl = {}; pl[S.dev] = { n: S.name, s: 0, a: null };
     NET.rs = { v: 1, host: S.dev, hn: S.name, opt: { subj: S.mk.subj, scope: S.mk.scope, n: S.mk.n }, ids: [], ord: [], qi: -1, phase: "lobby", pl: pl, t: Date.now(), seq: 0 };
-    if (NET.c) NET.c.subscribe([topic("etat"), topic("in")]);
+    sub([topic("etat"), topic("in")]);
     pubRoom();
   }
   function joinRoom(code) {
     leaveRoom();
     S.room = code; LS.set("room", code); NET.joinAt = Date.now(); NET.lastJoin = 0;
-    if (NET.c) { NET.c.subscribe(topic("etat")); sendJoin(); }
+    sub(topic("etat")); sendJoin();
     render(); setTimeout(softRender, 6000);
   }
   function hostIn(m) {
@@ -222,8 +252,8 @@
         h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Pseudo"), h("th", null, "Questions maîtrisées"), h("th", null, "Points en direct"), h("th", null, "Parties gagnées"))),
         h("tbody", null, shown.map(function (r, i) { return h("tr", { class: r.me ? "me" : null }, h("td", null, i + 1), h("td", null, r.n), h("td", null, r.m + " / " + TOTAL), h("td", null, nf(r.pts)), h("td", null, r.w)); }))))
         : h("p", { class: "muted" }, "Choisis un pseudo pour apparaître dans le classement."),
-      h("p", { class: "muted small" }, NET.state === "on" ? rows.length + " joueur(s) inscrit(s). Mis à jour en direct."
-        : NET.state === "wait" ? "Connexion au classement en ligne…" : "Classement en ligne indisponible sur cette page : seul ton score s'affiche."));
+      NET.state === "off" ? h("div", { class: "fb bad" }, h("p", null, "Classement en ligne non connecté : seul ton score s'affiche."), offMsg())
+        : h("p", { class: "muted small" }, NET.state === "on" ? rows.length + " joueur(s) inscrit(s). Mis à jour en direct (" + NET.cs.length + " serveur(s) sur " + BROKERS.length + ")." : "Connexion au classement en ligne…"));
   }
   function refreshLb() { document.querySelectorAll("[data-lb]").forEach(fillLb); }
 
@@ -361,8 +391,7 @@
   function vDirect() {
     var head = h("div", null, h("p", { class: "tag" }, "À plusieurs"), h("h1", null, "Partie en direct"));
     if (!S.name) return [head, h("div", { class: "card gate" }, h("p", null, "Choisis d'abord ton pseudo."), nameField(), h("div", { class: "row" }, btn("Valider", function () { render(); }, "primary")))];
-    if (NET.state !== "on") return [head, h("div", { class: "card" }, NET.state === "wait" ? h("p", null, "Connexion au serveur de jeu…")
-      : [h("p", null, "Le jeu en direct ne peut pas se connecter depuis cette page."), h("p", { class: "muted" }, "Il fonctionne sur la version publique du site. Les cours et les QCM marchent ici normalement.")])];
+    if (NET.state !== "on") return [head, h("div", { class: "card" }, NET.state === "wait" ? h("p", null, "Connexion au serveur de jeu…") : offMsg())];
     var r = NET.rs;
     if (!S.room) {
       return [head, h("p", { class: "lead" }, "L'hôte crée la partie et la lance. Tout le monde voit la même question en même temps. Pas de chrono : on passe à la suite quand chacun a répondu, ou quand l'hôte le décide."),
@@ -588,6 +617,8 @@
   $("#who").addEventListener("click", function () { go("classement"); var p = $("#pseudo"); if (p) p.focus(); });
   window.addEventListener("hashchange", function () { if (S.view === "jeu") return; readHash(); render(); });
   readHash(); render();
-  netStart(0);
-  window.addEventListener("beforeunload", function () { if (NET.c) try { NET.c.end(true); } catch (e) { /* rien */ } });
+  netStart();
+  /* un des serveurs ne garde pas les messages : on redit son score et l'état de la partie régulièrement */
+  setInterval(function () { if (!NET.cs.length || document.hidden) return; pubStats(); if (isHost() && S.view !== "jeu") { NET.rs.seq++; send(topic("etat"), NET.rs, true); } }, 15000);
+  window.addEventListener("beforeunload", function () { NET.cs.forEach(function (c) { try { c.end(true); } catch (e) { /* rien */ } }); });
 })();
