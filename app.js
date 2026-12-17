@@ -470,7 +470,7 @@
     var qs = shuffle(list);
     if (ordered) qs.sort(function (a, b) { return a.ch - b.ch; });
     if (!qs.length) return;
-    G = { mode: mode, subj: subj, qs: qs, i: 0, score: 0, ok: 0, done: 0, lives: 3, combo: 0, missed: [], label: label, list: list, ordered: ordered, ecrit: !!ecrit, per: {},
+    G = { mode: mode, subj: subj, qs: qs, i: 0, score: 0, ok: 0, done: 0, lives: 3, combo: 0, missed: [], label: label, list: list, ordered: ordered, ecrit: !!ecrit, per: {}, hist: {},
       qTime: mode === "survie" ? 30 : 0, total: mode === "sprint" ? 90 : 0 };
     if (G.total) G.end = Date.now() + G.total * 1000;
     S.view = "jeu"; chrome(subj);
@@ -513,6 +513,7 @@
     var g = G; if (!g) return;
     if (g.i >= g.qs.length) { if (g.mode === "sprint") { g.qs = shuffle(g.qs); g.i = 0; } else return endGame(); }
     var q = g.qs[g.i];
+    if (g.mode === "train" && g.hist[g.i]) return showPast();
     g.answered = false; g.shown = false;
     g.order = shuffle(q.c.map(function (_, k) { return k; }));
     if (g.qTime) g.qEnd = Date.now() + g.qTime * 1000;
@@ -526,9 +527,30 @@
           : h("div", { class: "choices" }, g.order.map(function (ci, k) {
             return h("button", { class: "choice", type: "button", onclick: function () { answer(k); } }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
           })),
-        h("div", { id: "fb" })));
+        h("div", { id: "fb" }),
+        g.mode === "train" && g.i > 0 ? h("div", { class: "row", id: "pv", style: "margin-top:12px" }, prevBtn()) : null));
     if (g.ecrit) { var ta = $("#rep"); if (ta) ta.focus(); }
     onTick();
+  }
+  function prevBtn() { return btn("← Question précédente", function () { var g = G; if (!g || g.i <= 0) return; g.i--; showQ(); window.scrollTo(0, 0); }); }
+  /* Question déjà traitée : on la réaffiche avec la réponse donnée, sans pouvoir la changer. */
+  function showPast() {
+    var g = G, q = g.qs[g.i], p = g.hist[g.i], last = g.i + 1 >= g.qs.length;
+    g.answered = true; g.shown = true; g.order = p.order || null;
+    var nx = btn(last ? "Voir le résultat" : "Question suivante", next, "primary");
+    mountMain(hud(),
+      h("div", { class: "card" },
+        h("p", { class: "tag", style: "color:" + COLOR[q.s] }, "Chapitre " + (q.ch + 1) + " · " + chapName(q) + " · déjà répondu"),
+        h("p", { class: "q" }, fmt(q.q)),
+        q.code ? h("pre", null, q.code) : null,
+        g.ecrit ? h("label", { for: "rep" }, "Ta réponse", h("textarea", { id: "rep", rows: "3", readonly: true }, p.text || ""))
+          : h("div", { class: "choices" }, p.order.map(function (ci, k) {
+            return h("button", { class: "choice" + (ci === 0 ? " good" : k === p.k ? " bad" : ""), type: "button", disabled: true }, h("kbd", null, k + 1), h("span", null, fmt(q.c[ci])));
+          })),
+        g.ecrit ? h("div", { class: "fb " + (p.right ? "good" : "bad") }, h("p", null, h("b", null, "Bonne réponse : "), fmt(q.c[0])), h("p", { class: "muted" }, fmt(q.e)), xpl(q), h("p", { class: "small" }, h("b", null, p.right ? "Tu avais noté : je savais." : "Tu avais noté : je ne savais pas.")))
+          : h("div", { class: "fb " + (p.right ? "good" : "bad") }, h("p", null, h("b", null, p.right ? "Juste. " : "Raté. "), fmt(q.e)), xpl(q)),
+        h("div", { class: "row", style: "margin-top:12px" }, g.i > 0 ? prevBtn() : null, nx)));
+    nx.focus();
   }
   function norm(t) { return String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[`«»"'.,;:!?()]/g, "").replace(/\s+/g, " ").trim(); }
   function reveal() {
@@ -547,6 +569,7 @@
   function judge(right) {
     var g = G; if (!g || !g.shown || g.answered) return;
     g.answered = true; g.done++;
+    var ta0 = $("#rep"); g.hist[g.i] = { text: ta0 ? ta0.value : "", right: right };
     var q = g.qs[g.i], per = g.per[q.s + ":" + q.ch] || (g.per[q.s + ":" + q.ch] = { s: q.s, ch: q.ch, ok: 0, n: 0 });
     per.n++;
     if (right) { g.ok++; per.ok++; S.okw[q.id] = 1; delete S.miss[q.id]; } else { S.miss[q.id] = 1; delete S.okw[q.id]; g.missed.push(q); }
@@ -560,6 +583,8 @@
     g.answered = true;
     var q = g.qs[g.i], right = k >= 0 && g.order[k] === 0;
     g.done++;
+    if (g.mode === "train") g.hist[g.i] = { order: g.order, k: k, right: right };
+    var pv = $("#pv"); if (pv) pv.remove();
     var per = g.per[q.s + ":" + q.ch] || (g.per[q.s + ":" + q.ch] = { s: q.s, ch: q.ch, ok: 0, n: 0 });
     per.n++;
     if (right) {
@@ -583,7 +608,7 @@
     }
     var last = g.i + 1 >= g.qs.length || (g.mode === "survie" && g.lives <= 0);
     var b = btn(last ? "Voir le résultat" : "Question suivante", next, "primary");
-    fb.replaceChildren(h("div", { class: "fb " + (right ? "good" : "bad") }, h("p", null, h("b", null, head + " "), fmt(q.e)), xpl(q)), h("div", { class: "row", style: "margin-top:12px" }, b));
+    fb.replaceChildren(h("div", { class: "fb " + (right ? "good" : "bad") }, h("p", null, h("b", null, head + " "), fmt(q.e)), xpl(q)), h("div", { class: "row", style: "margin-top:12px" }, g.mode === "train" && g.i > 0 ? prevBtn() : null, b));
     b.focus();
   }
   function next() {
