@@ -158,7 +158,7 @@
   }
   function checkRoom(m) {
     try {
-      if (m.v !== 1 || ["lobby", "q", "reveal", "fin"].indexOf(m.phase) < 0 || !Array.isArray(m.ids) || m.ids.length > 60) return null;
+      if (m.v !== 1 || ["lobby", "q", "reveal", "fin"].indexOf(m.phase) < 0 || !Array.isArray(m.ids) || m.ids.length > 400) return null;
       var pl = {}; Object.keys(m.pl || {}).slice(0, 40).forEach(function (k) { var x = m.pl[k]; pl[k] = { n: clean(x.n) || "?", s: x.s | 0, a: x.a == null ? null : x.a | 0 }; });
       for (var i = 0; i < m.ids.length; i++) {
         var q = QMAP[m.ids[i]], o = m.ord[i];
@@ -210,7 +210,9 @@
     }
   }
   function hostStart() {
-    var r = NET.rs, qs = shuffle(pool(r.opt.subj, r.opt.scope === "ess" ? "ess" : "tout")).slice(0, r.opt.n);
+    var r = NET.rs, qs = shuffle(pool(r.opt.subj, r.opt.scope === "ess" ? "ess" : "tout"));
+    if (r.opt.n > 0) qs = qs.slice(0, r.opt.n);
+    qs.sort(function (a, b) { return SUBJ.indexOf(a.s) - SUBJ.indexOf(b.s) || a.ch - b.ch; }); // un thème après l'autre, jamais mélangés
     r.ids = qs.map(function (q) { return q.id; });
     r.ord = qs.map(function (q) { return shuffle(q.c.map(function (_, k) { return k; })); });
     Object.keys(r.pl).forEach(function (k) { r.pl[k].s = 0; r.pl[k].a = null; });
@@ -401,7 +403,8 @@
           h("div", { class: "card" }, h("h2", null, "Créer une partie"),
             pick("Matière", S.mk.subj, [["mix", "Les trois"], ["algo", "Algorithmie"], ["k8s", "Kubernetes"], ["asm", "Assembleur"]], function (v) { S.mk.subj = v; }),
             pick("Questions", S.mk.scope, [["ess", "L'essentiel (annales)"], ["tout", "Tout le cours"]], function (v) { S.mk.scope = v; }),
-            pick("Nombre", S.mk.n, [[10, "10"], [15, "15"], [20, "20"], [30, "30"]], function (v) { S.mk.n = v; }),
+            pick("Nombre de questions", S.mk.n, [[10, "10"], [20, "20"], [30, "30"], [50, "50"], [0, "Toutes (" + pool(S.mk.subj, S.mk.scope).length + ")"]], function (v) { S.mk.n = v; }),
+            h("p", { class: "muted small" }, "Les questions arrivent thème par thème : matière après matière, chapitre après chapitre."),
             h("div", { class: "row" }, btn("Créer la partie", function () { createRoom(); }, "primary"))),
           h("div", { class: "card" }, h("h2", null, "Rejoindre une partie"),
             h("label", { for: "code" }, "Code donné par l'hôte", h("input", { type: "text", id: "code", maxlength: "4", autocomplete: "off", style: "text-transform:uppercase", onkeydown: function (ev) { if (ev.key === "Enter") tryJoin(); } })),
@@ -414,7 +417,7 @@
     if (r.phase === "lobby") {
       return [head, h("div", { class: "card" },
         h("p", { class: "tag" }, "Code de la partie"), h("p", { class: "code" }, S.room),
-        h("p", { class: "muted" }, NOM[r.opt.subj] + " · " + (r.opt.scope === "ess" ? "l'essentiel" : "tout le cours") + " · " + r.opt.n + " questions"),
+        h("p", { class: "muted" }, NOM[r.opt.subj] + " · " + (r.opt.scope === "ess" ? "l'essentiel" : "tout le cours") + " · " + (r.opt.n > 0 ? Math.min(r.opt.n, pool(r.opt.subj, r.opt.scope).length) : "toutes les " + pool(r.opt.subj, r.opt.scope).length) + " questions, thème par thème"),
         h("p", null, host ? "Donne ce code à tes amis. Lance quand tout le monde est là." : "En attente : " + r.hn + " va lancer la partie."),
         h("h3", null, n + " joueur(s) dans la partie"), playersEl(r, "lobby"),
         h("div", { class: "row" }, host ? btn("Lancer la partie", hostStart, "primary") : null, quit))];
