@@ -73,7 +73,7 @@
   function okwCount(qs) { return qs.filter(function (q) { return S.okw[q.id]; }).length; }
   function okCount(qs) { return qs.filter(function (q) { return S.okq[q.id]; }).length; }
   function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
-  function origine(q) { return q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
+  function origine(q) { return q.base ? " · les bases pour lire un listing" : q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
   /* questions d'une partie en direct : un thème précis, ou la matière selon le choix essentiel / tout */
   function livePool(o) { return o.ch >= 0 && o.subj !== "mix" ? pool(o.subj, o.ch) : pool(o.subj, o.scope === "ess" ? "ess" : "tout"); }
   function liveLabel(o) { var c = o.ch >= 0 && D[o.subj] ? D[o.subj].cours[o.ch] : null; return NOM[o.subj] + " · " + (c ? "thème : " + c.h : o.scope === "ess" ? "l'essentiel" : "tout le cours"); }
