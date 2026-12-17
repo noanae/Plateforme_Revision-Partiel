@@ -357,6 +357,7 @@
     return [
       h("div", null, h("p", { class: "tag" }, D[s].sous), h("h1", null, NOM[s]),
         h("p", { class: "small muted" }, "Maîtrisées en QCM : " + okCount(all) + " / " + all.length + " · en réponse écrite : " + okwCount(all) + " / " + all.length), h("div", { class: "meter" }, h("span", { style: "width:" + Math.round(100 * okCount(all) / all.length) + "%" }))),
+      D[s].schema ? h("div", { class: "card" }, h("h2", null, "Le plan en un schéma"), h("p", { class: "muted" }, "Toutes les notions des sujets sur une seule image, avec les liens entre elles."), h("div", { class: "cours", html: D[s].schema })) : null,
       h("div", { class: "card" }, h("h2", null, "QCM"), h("p", { class: "muted" }, "Sans chrono, avec la correction expliquée après chaque réponse."),
         h("div", { class: "opts" },
           h("button", { class: "opt", type: "button", onclick: launch(suj, "Les sujets seulement", true) }, h("b", null, "Les sujets seulement"), h("span", null, suj.length + " questions : celles de tes sujets, sans les nouveaux exercices · " + okCount(suj) + " maîtrisées")),
