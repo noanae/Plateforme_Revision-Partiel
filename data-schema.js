@@ -1,52 +1,54 @@
-/* Schéma d'ensemble de Kubernetes : les notions des sujets et les liens entre elles. */
+/* Schéma d'ensemble de Kubernetes : les termes des sujets et les liens entre eux. Version sobre : une seule couleur d'accent. */
 (function () {
   "use strict";
-  function box(x, y, w, h, col, t, lines, dash) {
-    var s = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8" fill="' + col + '" fill-opacity=".13" stroke="' + col + '" stroke-width="1.5"' + (dash ? ' stroke-dasharray="6 5"' : "") + "/>";
-    s += '<text x="' + (x + 10) + '" y="' + (y + 20) + '" class="st">' + t + "</text>";
-    (lines || []).forEach(function (l, i) { s += '<text x="' + (x + 10) + '" y="' + (y + 38 + i * 16) + '" class="sl">' + l + "</text>"; });
+  var A = "#62adf7", L = "#3a405a", T = "#ecebf3", MU = "#9da1b8";
+  function box(x, y, w, lines, title, accent) {
+    var h = 28 + lines.length * 18 + 12;
+    var s = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="10" fill="#1c1f2d" stroke="' + (accent ? A : L) + '" stroke-width="' + (accent ? 1.5 : 1) + '"/>';
+    s += '<text x="' + (x + 14) + '" y="' + (y + 23) + '" class="st">' + title + "</text>";
+    lines.forEach(function (l, i) {
+      var yy = y + 43 + i * 18;
+      s += typeof l === "string" ? '<text x="' + (x + 14) + '" y="' + yy + '" class="sl">' + l + "</text>"
+        : '<text x="' + (x + 14) + '" y="' + yy + '" class="sl"><tspan class="sk">' + l[0] + "</tspan>  " + l[1] + "</text>";
+    });
     return s;
   }
-  function arrow(x1, y1, x2, y2, label, lx, ly) {
-    return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#a2a5bb" stroke-width="1.5" marker-end="url(#fl)"/>' + (label ? '<text x="' + lx + '" y="' + ly + '" class="sa">' + label + "</text>" : "");
+  function arrow(pts, label, lx, ly) {
+    return '<polyline points="' + pts + '" fill="none" stroke="' + MU + '" stroke-width="1.25" marker-end="url(#fl)"/>' + (label ? '<text x="' + lx + '" y="' + ly + '" class="sa">' + label + "</text>" : "");
   }
-  var B = "#62adf7", G = "#5fd39a", O = "#f2b84b", P = "#c9c4f5", R = "#f08aa6", M = "#a2a5bb";
-  var svg = '<svg viewBox="0 0 1120 840" role="img" aria-label="Schéma de Kubernetes : tous les termes des sujets et leurs liens" xmlns="http://www.w3.org/2000/svg">' +
-    '<defs><marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a2a5bb"/></marker></defs>' +
-    "<style>.st{font:600 13px system-ui,sans-serif;fill:#ecebf3}.sl{font:12px system-ui,sans-serif;fill:#c9cbdc}.sa{font:italic 12px system-ui,sans-serif;fill:#a2a5bb}.sg{font:700 12px system-ui,sans-serif;fill:#a2a5bb;letter-spacing:.08em}</style>" +
-    /* colonne de gauche : hors du cluster */
-    box(15, 40, 250, 122, P, "Toi : kubectl + un manifeste", ["manifeste = fichier YAML qui décrit", "l'état voulu d'un objet", "kind : type · metadata : nom, labels", "spec : état voulu (image, replicas)", "apply -f : l'envoie à l'API server"]) +
-    arrow(265, 80, 303, 80, "", 0, 0) +
-    box(15, 176, 250, 62, M, "Un utilisateur extérieur", ["entre par un Service NodePort", "(port 30000 à 32767 d'un nœud)"]) +
-    '<polyline points="265,186 820,186 820,202" fill="none" stroke="#a2a5bb" stroke-width="1.5" marker-end="url(#fl)"/><text x="322" y="180" class="sa">accès depuis l’extérieur</text>' +
-    box(15, 256, 250, 172, M, "Les commandes pour regarder", ["get pods / nodes / namespaces : lister", "-A : tous les namespaces", "-o wide : + IP et nœud", "-l app=web : filtre par label", "describe : détail + événements", "logs : journaux de l'application", "exec -it … -- sh : entrer dedans", "explain : la doc d'un champ"]) +
-    box(15, 444, 250, 86, M, "Pod de test : kubectl run", ["--image=busybox:1.36 : l'image", "--rm : supprimé à la sortie", "--restart=Never : simple pod"]) +
-    box(15, 546, 250, 124, B, "Statuts d'un pod (get pods)", ["READY 1/1 : 1 conteneur prêt sur 1", "Running : il tourne", "Pending : pas encore de nœud", "ImagePullBackOff : image introuvable", "CrashLoopBackOff : plante en boucle"]) +
+  var svg = '<svg viewBox="0 0 1120 710" role="img" aria-label="Schéma de Kubernetes : tous les termes des sujets et leurs liens" xmlns="http://www.w3.org/2000/svg">' +
+    '<defs><marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="' + MU + '"/></marker></defs>' +
+    "<style>.st{font:600 14px system-ui,sans-serif;fill:" + T + "}.sl{font:12.5px system-ui,sans-serif;fill:" + MU + "}.sk{fill:" + T + "}.sa{font:12px system-ui,sans-serif;fill:" + MU + "}.sg{font:600 11.5px system-ui,sans-serif;fill:" + A + ";letter-spacing:.12em}</style>" +
+    /* hors du cluster */
+    box(20, 40, 240, ["kubectl + manifeste (YAML)", "kind · metadata · spec"], "Toi") +
+    arrow("260,72 308,72", "", 0, 0) + '<text x="20" y="126" class="sa">kubectl apply -f  →  API server</text>' +
+    box(20, 142, 240, ["passe par un Service NodePort"], "Utilisateur extérieur") +
+    arrow("260,160 820,160 820,178", "port 30000 à 32767", 330, 154) +
+    box(20, 222, 240, [["get", "pods · nodes · namespaces"], ["-A", "tous les namespaces"], ["-o wide", "+ IP et nœud"], ["-l app=web", "filtre par label"], ["describe", "détail + événements"], ["logs", "journaux de l'appli"], ["exec -it", "entrer dans le pod"], ["explain", "doc d'un champ"], ["run --rm", "pod de test jetable"], ["--restart=Never", "pas de relance"]], "Commandes kubectl") +
+    box(20, 458, 240, [["READY 1/1", "conteneur prêt"], ["Running", "il tourne"], ["Pending", "pas encore de nœud"], ["ImagePullBackOff", "image introuvable"], ["CrashLoopBackOff", "plante en boucle"]], "Statuts d'un pod") +
     /* cluster */
-    '<rect x="285" y="10" width="820" height="815" rx="12" fill="none" stroke="' + B + '" stroke-width="2"/><text x="299" y="30" class="sg">CLUSTER : plan de contrôle + nœuds</text>' +
-    box(305, 42, 780, 76, B, "Plan de contrôle (control plane) : le cerveau du cluster", ["API server : reçoit kubectl · scheduler : choisit le nœud de chaque pod", "etcd : la base qui garde l'état du cluster · controller manager : corrige les écarts avec l'état voulu"]) +
-    '<rect x="305" y="150" width="780" height="475" rx="10" fill="none" stroke="' + M + '" stroke-width="1.5" stroke-dasharray="6 5"/><text x="317" y="140" class="sg">NAMESPACE (ex. default) : un espace de rangement qui sépare les objets</text>' +
-    box(320, 204, 215, 86, O, "Deployment", ["l'application voulue :", "image + replicas: 3", "(réplica = copie d'un pod)"]) +
-    arrow(427, 290, 427, 322, "crée", 435, 311) +
-    box(320, 324, 215, 86, O, "ReplicaSet", ["garde toujours 3 pods :", "en recrée un s'il en manque", "sélecteur matchLabels: app: web"]) +
-    arrow(535, 367, 568, 367, "", 0, 0) + '<text x="320" y="428" class="sa">→ crée et surveille les pods</text>' +
-    box(570, 204, 500, 88, G, "Service : IP stable (CLUSTER-IP) + nom DNS", ["trouve ses pods par le sélecteur app: web ; on l'appelle par son nom (DNS)", "ClusterIP : interne · NodePort : ouvert à l'extérieur (30000 à 32767)", "port : du Service · targetPort : du conteneur · nodePort : sur les nœuds"]) +
-    arrow(700, 292, 652, 322, "", 0, 0) + arrow(820, 292, 820, 322, "", 0, 0) + arrow(940, 292, 988, 322, "", 0, 0) +
-    box(570, 324, 158, 102, B, "Pod", ["label app: web", "conteneur lancé depuis", "l'image nginx:1.27", "(1.27 = le tag)"]) +
-    box(741, 324, 158, 102, B, "Pod", ["label app: web", "sa propre IP, qui", "change s'il est recréé", "READY 1/1 · Running"]) +
-    box(912, 324, 158, 102, B, "Pod", ["label app: web", "placé sur un nœud", "par le scheduler", "(colonne NODE)"]) +
-    box(320, 462, 240, 88, R, "ConfigMap et Secret", ["ConfigMap : config en clair", "Secret : sensible, encodé (base64),", "pas chiffré par défaut"]) +
-    arrow(560, 506, 573, 506, "", 0, 0) +
-    box(575, 462, 225, 88, R, "Donnés au pod", ["en variables d'environnement", "ou en fichiers par un volume", "(volumes + volumeMounts)"]) +
-    arrow(687, 462, 660, 428, "", 0, 0) +
-    box(815, 462, 255, 88, R, "PersistentVolumeClaim", ["demande de stockage persistant :", "sans lui, les données", "disparaissent avec le pod"]) +
-    arrow(942, 462, 980, 428, "", 0, 0) +
-    '<text x="320" y="582" class="sl">Dans un Deployment, le label app: web apparaît deux fois : template (collé sur les pods) et matchLabels (recherché).</text>' +
-    '<text x="320" y="604" class="sl">Autre namespace à connaître : kube-system (les composants de Kubernetes). get pods -A les montre tous.</text>' +
-    box(305, 645, 780, 165, B, "Nœuds (nodes) : les machines du cluster — kubectl get nodes", ["worker : nœud de travail, héberge les pods (ROLES &lt;none&gt;) · control-plane : héberge le plan de contrôle", "STATUS Ready : prêt · NotReady : ne répond plus, ne peut plus accueillir de pods", "VERSION : la version de Kubernetes installée sur le nœud"]) +
-    box(320, 737, 240, 60, M, "cluster-control-plane", ["Ready · control-plane"]) +
-    box(575, 737, 240, 60, M, "cluster-worker", ["Ready · héberge des pods"]) +
-    box(830, 737, 240, 60, M, "cluster-worker2", ["NotReady · ne répond plus"]) +
+    '<rect x="290" y="10" width="810" height="685" rx="14" fill="none" stroke="' + A + '" stroke-width="1.5"/><text x="306" y="32" class="sg">CLUSTER</text>' +
+    box(310, 44, 770, [["API server", "·"], ], "Plan de contrôle").replace('<tspan class="sk">API server</tspan>  ·', '<tspan class="sk">API server</tspan> reçoit kubectl  ·  <tspan class="sk">scheduler</tspan> place les pods  ·  <tspan class="sk">etcd</tspan> garde l’état  ·  <tspan class="sk">controller manager</tspan> corrige les écarts') +
+    '<rect x="310" y="140" width="770" height="390" rx="12" fill="none" stroke="' + L + '" stroke-width="1.25" stroke-dasharray="5 5"/><text x="326" y="130" class="sg">NAMESPACE</text><text x="418" y="130" class="sa">default · kube-system</text>' +
+    box(330, 180, 190, ["image nginx:1.27", "replicas: 3"], "Deployment") +
+    arrow("425,256 425,298", "crée", 435, 282) +
+    box(330, 300, 190, ["maintient 3 réplicas", "matchLabels app: web"], "ReplicaSet") +
+    arrow("520,338 578,338", "crée", 536, 330) +
+    box(580, 180, 480, ["IP stable (CLUSTER-IP) + nom DNS", [ "ClusterIP", "interne" ]], "Service").replace('<tspan class="sk">ClusterIP</tspan>  interne', '<tspan class="sk">ClusterIP</tspan> interne  ·  <tspan class="sk">NodePort</tspan> externe  ·  <tspan class="sk">port</tspan> → <tspan class="sk">targetPort</tspan> du conteneur') +
+    arrow("655,256 655,298", "", 0, 0) + arrow("820,256 820,298", "sélecteur app: web", 830, 282) + arrow("985,256 985,298", "", 0, 0) +
+    box(580, 300, 150, ["label app: web", "conteneur · image"], "Pod", true) +
+    box(745, 300, 150, ["label app: web", "IP qui change"], "Pod", true) +
+    box(910, 300, 150, ["label app: web", "placé sur un nœud"], "Pod", true) +
+    box(330, 420, 190, ["configuration en clair"], "ConfigMap") +
+    box(535, 420, 240, ["encodé base64, pas chiffré"], "Secret") +
+    box(790, 420, 270, ["stockage qui survit au pod"], "PersistentVolumeClaim") +
+    '<polyline points="425,420 425,398 655,398" fill="none" stroke="' + MU + '" stroke-width="1.25"/>' +
+    arrow("655,420 655,378", "en variables ou en volume", 667, 403) + arrow("985,420 985,378", "volume", 997, 403) +
+    '<text x="330" y="512" class="sa">Le label apparaît deux fois dans un Deployment : template (collé sur les pods) et matchLabels (recherché).</text>' +
+    '<rect x="310" y="550" width="770" height="130" rx="12" fill="none" stroke="' + L + '" stroke-width="1.25"/><text x="326" y="572" class="sg">NŒUDS</text><text x="386" y="572" class="sa">kubectl get nodes : STATUS · ROLES · VERSION</text>' +
+    box(330, 588, 230, [["Ready", "· control-plane"], "héberge le plan de contrôle"], "cluster-control-plane") +
+    box(575, 588, 230, [["Ready", "· worker"], "héberge des pods"], "cluster-worker") +
+    box(820, 588, 240, [["NotReady", "· worker"], "ne répond plus"], "cluster-worker2") +
     "</svg>";
   window.DATA.k8s.schema = '<div class="schema"><button type="button" class="zoom" onclick="this.parentNode.classList.toggle(\'grand\')">Agrandir / réduire le schéma</button>' + svg + "</div>" +
     "<h3>Les liens à retenir</h3><ul>" +
