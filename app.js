@@ -47,7 +47,7 @@
     name: LS.get("name", ""), dev: LS.get("dev", null),
     okq: LS.get("okq", {}), okw: LS.get("okw", {}), miss: LS.get("miss", {}), best: LS.get("best", {}),
     live: LS.get("live", { pts: 0, w: 0, g: 0 }), liveDone: LS.get("liveDone", {}),
-    room: LS.get("room", ""), mk: { subj: "mix", scope: "ess", n: 10, fmt: "qcm", ch: -1 }
+    room: LS.get("room", ""), mk: { subj: "mix", scope: "suj", n: 10, fmt: "qcm", ch: -1 }
   };
   if (!S.dev) { S.dev = Math.random().toString(36).slice(2, 10); LS.set("dev", S.dev); }
   function save() { LS.set("okq", S.okq); LS.set("okw", S.okw); LS.set("miss", S.miss); LS.set("best", S.best); LS.set("live", S.live); LS.set("liveDone", S.liveDone); pubStats(); }
@@ -66,6 +66,7 @@
     var qs = s === "mix" ? [].concat(D.algo.qcm, D.k8s.qcm, D.asm.qcm) : D[s].qcm.slice();
     qs = qs.filter(function (q) { return !q.hors && (scope === "sup" ? q.sup : !q.sup); });
     if (scope === "ess") qs = qs.filter(function (q) { return q.ds; });
+    else if (scope === "suj") qs = qs.filter(function (q) { return !q.vr && !q.base && q.dsn == null; });
     else if (scope === "err") qs = qs.filter(function (q) { return S.miss[q.id]; });
     else if (typeof scope === "number") qs = qs.filter(function (q) { return q.ch === scope; });
     return qs;
@@ -75,8 +76,9 @@
   function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
   function origine(q) { return q.base ? " · les bases pour lire un listing" : q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
   /* questions d'une partie en direct : un thème précis, ou la matière selon le choix essentiel / tout */
-  function livePool(o) { return o.ch >= 0 && o.subj !== "mix" ? pool(o.subj, o.ch) : pool(o.subj, o.scope === "ess" ? "ess" : "tout"); }
-  function liveLabel(o) { var c = o.ch >= 0 && D[o.subj] ? D[o.subj].cours[o.ch] : null; return NOM[o.subj] + " · " + (c ? "thème : " + c.h : o.scope === "ess" ? "l'essentiel" : "tout le cours"); }
+  function livePool(o, ch) { var c = ch == null ? o.ch : ch, qs = pool(o.subj, o.scope === "ess" || o.scope === "suj" ? o.scope : "tout"); return c >= 0 && o.subj !== "mix" ? qs.filter(function (q) { return q.ch === c; }) : qs; }
+  var SCOPE = { suj: "les questions des sujets seulement", ess: "sujets et nouveaux exercices", tout: "tout" };
+  function liveLabel(o) { var c = o.ch >= 0 && D[o.subj] ? D[o.subj].cours[o.ch] : null; return NOM[o.subj] + " · " + (c ? "thème : " + c.h + " · " : "") + (SCOPE[o.scope] || SCOPE.tout); }
   function chapName(q) { var c = D[q.s].cours[q.ch]; return c ? c.h : ""; }
 
   /* ---------- réseau : parties en direct et classement (courtier MQTT public) ---------- */
@@ -171,7 +173,7 @@
         var q = QMAP[m.ids[i]], o = m.ord[i];
         if (!q || !Array.isArray(o) || o.slice().sort().join() !== q.c.map(function (_, k) { return k; }).join()) return null;
       }
-      return { v: 1, host: String(m.host), hn: clean(m.hn), opt: { subj: NOM[m.opt.subj] ? m.opt.subj : "mix", scope: m.opt.scope === "ess" ? "ess" : "tout", n: m.opt.n | 0, fmt: m.opt.fmt === "ecrit" ? "ecrit" : "qcm", ch: m.opt.ch >= 0 && m.opt.ch < 30 ? m.opt.ch | 0 : -1 }, ids: m.ids, ord: m.ord, qi: m.qi | 0, phase: m.phase, pl: pl, t: Number(m.t) || 0, seq: m.seq | 0 };
+      return { v: 1, host: String(m.host), hn: clean(m.hn), opt: { subj: NOM[m.opt.subj] ? m.opt.subj : "mix", scope: m.opt.scope === "ess" || m.opt.scope === "suj" ? m.opt.scope : "tout", n: m.opt.n | 0, fmt: m.opt.fmt === "ecrit" ? "ecrit" : "qcm", ch: m.opt.ch >= 0 && m.opt.ch < 30 ? m.opt.ch | 0 : -1 }, ids: m.ids, ord: m.ord, qi: m.qi | 0, phase: m.phase, pl: pl, t: Number(m.t) || 0, seq: m.seq | 0 };
     } catch (e) { return null; }
   }
   function isHost() { return !!(NET.rs && NET.rs.host === S.dev); }
@@ -348,7 +350,7 @@
     ];
   }
   function vMatiere() {
-    var s = S.subj, all = pool(s, "tout"), ess = pool(s, "ess"), err = pool(s, "err"), sup = pool(s, "sup"), chs = chapters(s);
+    var s = S.subj, all = pool(s, "tout"), ess = pool(s, "ess"), suj = pool(s, "suj"), err = pool(s, "err"), sup = pool(s, "sup"), chs = chapters(s);
     function launch(list, label, ordered) { return function () { startGame("train", s, list, label, ordered); }; }
     function ecrit(list, label, ordered) { return function () { startGame("train", s, list, label, ordered, true); }; }
     var errW = all.filter(function (q) { return S.miss[q.id] && !S.okw[q.id]; });
@@ -357,6 +359,7 @@
         h("p", { class: "small muted" }, "Maîtrisées en QCM : " + okCount(all) + " / " + all.length + " · en réponse écrite : " + okwCount(all) + " / " + all.length), h("div", { class: "meter" }, h("span", { style: "width:" + Math.round(100 * okCount(all) / all.length) + "%" }))),
       h("div", { class: "card" }, h("h2", null, "QCM"), h("p", { class: "muted" }, "Sans chrono, avec la correction expliquée après chaque réponse."),
         h("div", { class: "opts" },
+          h("button", { class: "opt", type: "button", onclick: launch(suj, "Les sujets seulement", true) }, h("b", null, "Les sujets seulement"), h("span", null, suj.length + " questions : celles de tes sujets, sans les nouveaux exercices · " + okCount(suj) + " maîtrisées")),
           h("button", { class: "opt", type: "button", onclick: launch(ess, "L'essentiel") }, h("b", null, "L'essentiel"), h("span", null, ess.length + " questions : " + (D[s].essTxt || "tirées des annales, à réussir en premier"))),
           h("button", { class: "opt", type: "button", onclick: launch(all, "QCM complet", true) }, h("b", null, "QCM complet"), h("span", null, all.length + " questions, tout le cours, dans l'ordre des chapitres")),
           h("button", { class: "opt", type: "button", onclick: launch(shuffle(all).slice(0, 20), "20 questions au hasard") }, h("b", null, "20 au hasard"), h("span", null, "Pour se tester vite sur toute la matière")),
@@ -364,6 +367,7 @@
           h("button", { class: "opt", type: "button", disabled: !err.length, onclick: launch(err, "Mes erreurs") }, h("b", null, "Mes erreurs"), h("span", null, err.length ? err.length + " questions ratées à retravailler" : "Aucune erreur enregistrée")))),
       h("div", { class: "card" }, h("h2", null, "Réponses écrites"), h("p", { class: "muted" }, "Les mêmes questions, sans choix proposés : tu écris ta réponse, puis tu la compares à la bonne. Soit tu savais, soit tu ne savais pas."),
         h("div", { class: "opts" },
+          h("button", { class: "opt", type: "button", onclick: ecrit(suj, "Les sujets seulement, à l'écrit", true) }, h("b", null, "Les sujets seulement"), h("span", null, suj.length + " questions de tes sujets · " + okwCount(suj) + " maîtrisées")),
           h("button", { class: "opt", type: "button", onclick: ecrit(ess, "L'essentiel, à l'écrit") }, h("b", null, "L'essentiel"), h("span", null, ess.length + " questions d'annales · " + okwCount(ess) + " maîtrisées")),
           h("button", { class: "opt", type: "button", onclick: ecrit(all, "Questionnaire complet, à l'écrit", true) }, h("b", null, "Questionnaire complet"), h("span", null, all.length + " questions dans l'ordre des chapitres · " + okwCount(all) + " maîtrisées")),
           h("button", { class: "opt", type: "button", onclick: ecrit(shuffle(all).slice(0, 20), "20 questions au hasard, à l'écrit") }, h("b", null, "20 au hasard"), h("span", null, "Pour se tester vite")),
@@ -462,9 +466,9 @@
         h("div", { class: "grid2" },
           h("div", { class: "card" }, h("h2", null, "Créer une partie"),
             pick("Matière", S.mk.subj, [["mix", "Les trois"], ["algo", "Algorithmie"], ["k8s", "Kubernetes"], ["asm", "Assembleur"]], function (v) { S.mk.subj = v; S.mk.ch = -1; }),
-            S.mk.subj === "mix" ? null : pick("Thème", S.mk.ch, [[-1, "Tous les thèmes"]].concat(D[S.mk.subj].cours.map(function (c, i) { return [i, (i + 1) + ". " + c.h + " (" + pool(S.mk.subj, i).length + ")"]; }).filter(function (o) { return pool(S.mk.subj, o[0]).length > 0; })), function (v) { S.mk.ch = v; if (v >= 0) S.mk.n = 0; }),
+            S.mk.subj === "mix" ? null : pick("Thème", S.mk.ch, [[-1, "Tous les thèmes"]].concat(D[S.mk.subj].cours.map(function (c, i) { return [i, (i + 1) + ". " + c.h + " (" + livePool(S.mk, i).length + ")"]; }).filter(function (o) { return livePool(S.mk, o[0]).length > 0; })), function (v) { S.mk.ch = v; if (v >= 0) S.mk.n = 0; }),
             pick("Format des réponses", S.mk.fmt, [["qcm", "QCM (4 choix)"], ["ecrit", "Réponse écrite (sans choix)"]], function (v) { S.mk.fmt = v; }),
-            S.mk.ch >= 0 && S.mk.subj !== "mix" ? null : pick("Questions", S.mk.scope, [["ess", "L'essentiel (annales)"], ["tout", "Tout le cours"]], function (v) { S.mk.scope = v; }),
+            pick("Questions", S.mk.scope, [["suj", "Les sujets seulement (" + livePool({ subj: S.mk.subj, scope: "suj", ch: -1 }).length + ")"], ["ess", "Sujets + nouveaux exercices (" + livePool({ subj: S.mk.subj, scope: "ess", ch: -1 }).length + ")"], ["tout", "Tout (" + livePool({ subj: S.mk.subj, scope: "tout", ch: -1 }).length + ")"]], function (v) { S.mk.scope = v; if (S.mk.ch >= 0 && !livePool(S.mk).length) S.mk.ch = -1; }),
             pick("Nombre de questions", S.mk.n, [[10, "10"], [20, "20"], [30, "30"], [50, "50"], [0, "Toutes (" + livePool(S.mk).length + ")"]], function (v) { S.mk.n = v; }),
             h("p", { class: "muted small" }, "Les questions arrivent thème par thème : matière après matière, chapitre après chapitre."),
             h("div", { class: "row" }, btn("Créer la partie", function () { createRoom(); }, "primary"))),
