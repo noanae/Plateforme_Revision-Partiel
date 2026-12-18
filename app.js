@@ -74,7 +74,7 @@
   function okwCount(qs) { return qs.filter(function (q) { return S.okw[q.id]; }).length; }
   function okCount(qs) { return qs.filter(function (q) { return S.okq[q.id]; }).length; }
   function xpl(q) { var a = window.XPL && window.XPL[q.s], t = a && a[Number(q.id.split("-")[1])]; return t ? h("p", { class: "xpl" }, h("b", null, "Pour comprendre : "), fmt(t)) : null; }
-  function origine(q) { return q.base ? " · les bases pour lire un listing" : q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
+  function origine(q) { return q.def ? " · définition de la fiche rapide" : q.base ? " · les bases pour lire un listing" : q.vr ? " · nouvel exercice, même base que les sujets" : q.dsn ? " · même base que la question " + q.dsn + " du DS" : q.dsn === 0 ? " · support du prof, lié au DS" : q.ds ? " · tombé dans les sujets" : q.s === "algo" ? " · support du prof" : " · lecture des listings des sujets"; }
   /* questions d'une partie en direct : un thème précis, ou la matière selon le choix essentiel / tout */
   function livePool(o, ch) { var c = ch == null ? o.ch : ch, qs = pool(o.subj, o.scope === "ess" || o.scope === "suj" ? o.scope : "tout"); return c >= 0 && o.subj !== "mix" ? qs.filter(function (q) { return q.ch === c; }) : qs; }
   var SCOPE = { suj: "les questions des sujets seulement", ess: "sujets et nouveaux exercices", tout: "tout" };
@@ -350,18 +350,20 @@
     ];
   }
   function vMatiere() {
-    var s = S.subj, all = pool(s, "tout"), ess = pool(s, "ess"), suj = pool(s, "suj"), err = pool(s, "err"), sup = pool(s, "sup"), chs = chapters(s);
+    var s = S.subj, all = pool(s, "tout"), ess = pool(s, "ess"), suj = pool(s, "suj"), err = pool(s, "err"), sup = pool(s, "sup"), chs = chapters(s), def = all.filter(function (q) { return q.def; });
     function launch(list, label, ordered) { return function () { startGame("train", s, list, label, ordered); }; }
     function ecrit(list, label, ordered) { return function () { startGame("train", s, list, label, ordered, true); }; }
     var errW = all.filter(function (q) { return S.miss[q.id] && !S.okw[q.id]; });
     return [
       h("div", null, h("p", { class: "tag" }, D[s].sous), h("h1", null, NOM[s]),
         h("p", { class: "small muted" }, "Maîtrisées en QCM : " + okCount(all) + " / " + all.length + " · en réponse écrite : " + okwCount(all) + " / " + all.length), h("div", { class: "meter" }, h("span", { style: "width:" + Math.round(100 * okCount(all) / all.length) + "%" }))),
-      D[s].fiche ? h("div", { class: "card" }, h("h2", null, "La fiche rapide"), h("p", { class: "muted" }, "Tous les termes des questions des sujets, une ligne chacun. À relire juste avant le partiel."), h("div", { class: "cours", html: D[s].fiche })) : null,
+      D[s].fiche ? h("div", { class: "card" }, h("h2", null, "La fiche rapide"), h("p", { class: "muted" }, "Tous les termes des questions des sujets, une ligne chacun. À relire juste avant le partiel."), h("div", { class: "cours", html: D[s].fiche }),
+        def.length ? h("div", { class: "row" }, btn("QCM sur ces termes · " + def.length + " questions", launch(def, "Les termes techniques", true), "primary"), btn("À l'écrit", ecrit(def, "Les termes techniques, à l'écrit", true)), h("span", { class: "muted small" }, okCount(def) + " / " + def.length + " maîtrisées")) : null) : null,
       D[s].schema ? h("div", { class: "card" }, h("h2", null, "Le plan en un schéma"), h("p", { class: "muted" }, "Toutes les notions des sujets sur une seule image, avec les liens entre elles."), h("div", { class: "cours", html: D[s].schema })) : null,
       h("div", { class: "card" }, h("h2", null, "QCM"), h("p", { class: "muted" }, "Sans chrono, avec la correction expliquée après chaque réponse."),
         h("div", { class: "opts" },
           h("button", { class: "opt", type: "button", onclick: launch(suj, "Les sujets seulement", true) }, h("b", null, "Les sujets seulement"), h("span", null, suj.length + " questions : celles de tes sujets, sans les nouveaux exercices · " + okCount(suj) + " maîtrisées")),
+          def.length ? h("button", { class: "opt", type: "button", onclick: launch(def, "Les termes techniques", true) }, h("b", null, "Les termes techniques"), h("span", null, def.length + " définitions de la fiche rapide · " + okCount(def) + " maîtrisées")) : null,
           h("button", { class: "opt", type: "button", onclick: launch(ess, "L'essentiel") }, h("b", null, "L'essentiel"), h("span", null, ess.length + " questions : " + (D[s].essTxt || "tirées des annales, à réussir en premier"))),
           h("button", { class: "opt", type: "button", onclick: launch(all, "QCM complet", true) }, h("b", null, "QCM complet"), h("span", null, all.length + " questions, tout le cours, dans l'ordre des chapitres")),
           h("button", { class: "opt", type: "button", onclick: launch(shuffle(all).slice(0, 20), "20 questions au hasard") }, h("b", null, "20 au hasard"), h("span", null, "Pour se tester vite sur toute la matière")),
